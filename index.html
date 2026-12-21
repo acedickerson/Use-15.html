@@ -31,6 +31,9 @@ td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
 <p><b>RSI:</b> compares recent gains with losses, from 0 to 100. Above 70 has run up fast; below 30 has dropped fast. Neither means it must turn.</p>
 <p><b>The guess:</b> the app weighs six clues, checks each result and adjusts the weights. Short moves are close to random, so judge it by its score, not its confidence.</p></div>
 <script>
+window.onerror=(msg,src,line)=>{document.getElementById('status').textContent='App error: '+msg+' (line '+line+')'};
+</script>
+<script>
 const API='https://api.exchange.coinbase.com/products/BTC-USD/';
 const $=id=>document.getElementById(id);
 const usd=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -46,9 +49,12 @@ function banner(c,m,price){
   const l=c[c.length-1],x=features(c,c.length-1),s=m.side;
   const why=m.w.map((w,j)=>({j,v:w*x[j]})).slice(1).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v)).slice(0,3)
     .map(r=>`<li>${names[r.j-1]} points ${r.v>0?'higher':r.v<0?'lower':'neither way'}</li>`).join('');
+  const good=s&&m.n>=50&&m.hit/m.n>=.55;
+  const pick=good?`YES, go ${s>0?'UP':'DOWN'} (${Math.round(100*(s>0?m.p:1-m.p))}%)`:`NO, sit this one out${s?' (leans '+(s>0?'up ':'down ')+Math.round(100*(s>0?m.p:1-m.p))+'%)':''}`;
   const b=$('big');b.className='box '+(s>0?'up':s<0?'dn':'');
   b.innerHTML=`<div style="font-size:3rem;font-weight:800;line-height:1.1">${s>0?'▲ HIGHER':s<0?'▼ LOWER':'TOO CLOSE'}</div>
   <div style="font-size:1.4rem;font-weight:700">${s?Math.round(100*(s>0?m.p:1-m.p))+'% by the chart reading':'The chart shows no clear edge'}</div>
+  <p style="font-size:1.6rem;font-weight:800;color:var(--ink)">Should I go? ${pick}</p>
   <p style="color:var(--ink)">Call for ${clock(l.t+1800)} compared with ${usd(l.c)} at ${clock(l.t+900)}. Price now: ${usd(price)}.</p>
   <ul style="color:var(--ink)">${why}</ul><p style="color:var(--ink)">Past calls right: ${m.hit} of ${m.n}${m.n?' ('+Math.round(100*m.hit/m.n)+'%)':''}.</p>`;
 }
@@ -70,7 +76,7 @@ function learn(c){
     const x=features(c,i),p=prob(x),y=c[i+1].c>c[i].c?1:0,s=side(p);
     past[c[i+1].t]=s;
     if(s&&i>=60){n++;if((s>0)==(y==1))hit++}
-    x.forEach((v,j)=>w[j]+=.03*((y-p)*v-.01*w[j));
+    x.forEach((v,j)=>w[j]+=.03*((y-p)*v-.01*w[j]));
   }
   const p=prob(features(c,c.length-1));
   return {p,side:side(p),hit,n,past,w};
@@ -110,7 +116,9 @@ function explain(c,sw){
   $('read').innerHTML=h;
 }
 const word=s=>s>0?'Higher':s<0?'Lower':'No call';
-async function get(path){const r=await fetch(API+path);if(!r.ok)throw Error(r.status);return r.json()}
+async function get(path){
+  const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),12000);
+  const r=await fetch(API+path,{signal:stop.signal}).finally(()=>clearTimeout(timer));if(!r.ok)throw Error(r.status);return r.json()}
 async function refresh(){
   try{
     const [raw,tick]=await Promise.all([get('candles?granularity=900'),get('ticker')]);
@@ -137,5 +145,6 @@ async function refresh(){
   }
   setTimeout(refresh,10000);
 }
+$('status').textContent='Contacting Coinbase (version 2)…';
 refresh();
 </script></body></html>
