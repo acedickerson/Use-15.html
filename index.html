@@ -1,63 +1,44 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bitcoin every 15 minutes</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>BTC 15</title>
 <style>
-:root{--bg:#f3f6f8;--ink:#13212e;--mute:#566675;--card:#fff;--line:#d5dee5;--up:#08775f;--dn:#b8324f;color-scheme:light}
-@media(prefers-color-scheme:dark){:root{--bg:#101a24;--ink:#e8eef3;--mute:#9badbc;--card:#182532;--line:#2c3d4d;--up:#4fd1b0;--dn:#ff7f98;color-scheme:dark}}
-body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:auto}
-h1{font-size:1rem;margin:0;color:var(--mute)}h2{font-size:1.15rem;margin:28px 0 8px}
-#price{font-size:2.8rem;font-weight:700;font-variant-numeric:tabular-nums}
-.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
-.up{color:var(--up)}.dn{color:var(--dn)}small{color:var(--mute)}
-svg{width:100%;display:block}
-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+:root{color-scheme:dark}
+body{margin:0 auto;max-width:520px;padding:14px;background:#0d141c;color:#eef3f7;font:16px/1.45 -apple-system,system-ui,sans-serif}
+.card{background:#17222e;border-radius:16px;padding:16px;margin-bottom:12px}
+#hero{text-align:center;border:3px solid #31445a}
+#hero.up{border-color:#2fd39a}#hero.dn{border-color:#ff5d73}.up .big{color:#2fd39a}.dn .big{color:#ff5d73}
+.big{font-size:4.2rem;font-weight:900;line-height:1.05}
+.meter{display:flex;gap:4px;margin:8px 0}.meter i{flex:1;height:12px;border-radius:3px;background:#31445a}
+.up .meter i.on{background:#2fd39a}.dn .meter i.on{background:#ff5d73}
+.row{display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+small{color:#9db0c2}svg{width:100%;display:block}
+summary{font-weight:700;font-size:1.05rem}
+table{width:100%;border-collapse:collapse}td{padding:5px 2px;border-bottom:1px solid #31445a}
 </style></head><body>
-<h1>Bitcoin price now (US dollars, Coinbase)</h1>
-<div id="big" class="box" aria-live="polite">Waiting for price data.</div>
-<div id="price">Loading…</div><small id="status"></small>
-<h2>Guess made at the start of this 15 minutes, and its score</h2><div class="box" id="call"></div>
-<h2>Last 12 hours</h2><div class="box"><svg id="chart" viewBox="0 0 600 300"></svg>
-<small>HH higher high, LH lower high, HL higher low, LL lower low</small></div>
-<h2>What the chart is doing</h2><div class="box" id="read"></div>
-<h2>Today, every 15 minutes</h2><div class="box"><table id="log"></table></div>
-<h2>How to read it</h2><div class="box">
-<p><b>The big answer:</b> made from the chart at the start of each 15 minutes and held until it closes. The price moving afterward does not change it.</p>
-<p><b>Peak (swing high):</b> a candle whose high tops the two candles on each side. <b>Valley (swing low):</b> the reverse. Each is only confirmed 30 minutes later.</p>
-<p><b>Uptrend:</b> higher highs and higher lows. Buyers are paying more on each push and stepping in sooner on each dip.</p>
-<p><b>Downtrend:</b> lower highs and lower lows.</p>
-<p><b>Support and resistance:</b> the latest valley and peak. Price often pauses there, and sometimes breaks straight through.</p>
-<p><b>RSI:</b> compares recent gains with losses, from 0 to 100. Above 70 has run up fast; below 30 has dropped fast. Neither means it must turn.</p>
-<p><b>The guess:</b> the app weighs six clues, checks each result and adjusts the weights. Short moves are close to random, so judge it by its score, not its confidence.</p></div>
+<div id="hero" class="card">Loading prices…</div>
+<div class="card row" id="prices"></div>
+<div class="card"><svg id="chart" viewBox="0 0 400 320"></svg>
+<small>White dashes: price to beat. Red: resistance (ceiling). Green: support (floor). Yellow: trend line. Blue cone: where price will likely be at the close, not a promise.<br>HH/LH: higher or lower peak. HL/LL: higher or lower valley.</small></div>
+<details class="card" open><summary>Lesson from this chart</summary><div id="read"></div></details>
+<details class="card"><summary>Today’s results</summary><table id="log"></table></details>
+<details class="card"><summary>How the call works</summary><p>Early in each 15 minutes it leans on the chart. As time runs out, where the price is compared with the price to beat counts more. Confidence 1–3 is close to a coin flip, so skip it.</p><p>Even a high number can lose. A bet only makes sense if the real chance is better than the payout implies, after fees.</p></details>
+<small id="status">Contacting Coinbase…</small>
 <script>
-window.onerror=(msg,src,line)=>{document.getElementById('status').textContent='App error: '+msg+' (line '+line+')'};
+window.onerror=(m,s,l)=>{document.getElementById('status').textContent='App error: '+m+' (line '+l+')'};
 </script>
 <script>
 const API='https://api.exchange.coinbase.com/products/BTC-USD/';
 const $=id=>document.getElementById(id);
-const usd=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const usd=n=>'$'+n.toLocaleString('en-US',{maximumFractionDigits:0});
 const clock=t=>new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-
 function rsi(c,i){let g=0,l=0;for(let k=i-13;k<=i;k++){const d=c[k].c-c[k-1].c;d>0?g+=d:l-=d}return g+l?100*g/(g+l):50}
 function trendAt(c,i){
   const sw=swings(c.slice(Math.max(0,i-95),i+1)),top=sw.filter(q=>q.top).pop(),bot=sw.filter(q=>!q.top).pop();
   return top&&bot?(top.tag=='HH'&&bot.tag=='HL'?1:top.tag=='LH'&&bot.tag=='LL'?-1:0):0;
 }
 const names=['the last candle','the last 45 minutes','RSI','distance from the 5-hour average','volume behind the last move','the peak and valley trend'];
-function banner(c,m,price){
-  const l=c[c.length-1],x=features(c,c.length-1),s=m.side;
-  const why=m.w.map((w,j)=>({j,v:w*x[j]})).slice(1).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v)).slice(0,3)
-    .map(r=>`<li>${names[r.j-1]} points ${r.v>0?'higher':r.v<0?'lower':'neither way'}</li>`).join('');
-  const good=s&&m.n>=50&&m.hit/m.n>=.55;
-  const pick=good?`YES, go ${s>0?'UP':'DOWN'} (${Math.round(100*(s>0?m.p:1-m.p))}%)`:`NO, sit this one out${s?' (leans '+(s>0?'up ':'down ')+Math.round(100*(s>0?m.p:1-m.p))+'%)':''}`;
-  const b=$('big');b.className='box '+(s>0?'up':s<0?'dn':'');
-  b.innerHTML=`<div style="font-size:3rem;font-weight:800;line-height:1.1">${s>0?'▲ HIGHER':s<0?'▼ LOWER':'TOO CLOSE'}</div>
-  <div style="font-size:1.4rem;font-weight:700">${s?Math.round(100*(s>0?m.p:1-m.p))+'% by the chart reading':'The chart shows no clear edge'}</div>
-  <p style="font-size:1.6rem;font-weight:800;color:var(--ink)">Should I go? ${pick}</p>
-  <p style="color:var(--ink)">Call for ${clock(l.t+1800)} compared with ${usd(l.c)} at ${clock(l.t+900)}. Price now: ${usd(price)}.</p>
-  <ul style="color:var(--ink)">${why}</ul><p style="color:var(--ink)">Past calls right: ${m.hit} of ${m.n}${m.n?' ('+Math.round(100*m.hit/m.n)+'%)':''}.</p>`;
-}
 function features(c,i){
   let size=0,vol=0,avg=0;
   for(let k=i-19;k<=i;k++){size+=Math.abs(c[k].c-c[k].o);vol+=c[k].v;avg+=c[k].c}
@@ -90,61 +71,86 @@ function swings(c){
   }
   return out;
 }
-function draw(c,sw){
-  const from=c.length-48,v=c.slice(from);
-  const hi=Math.max(...v.map(k=>k.h)),lo=Math.min(...v.map(k=>k.l));
-  const y=p=>22+(hi-p)/(hi-lo||1)*252,x=i=>6+(i-from)*12.3;
+
+function phi(z){const t=1/(1+.2316419*Math.abs(z)),q=.3989423*Math.exp(-z*z/2)*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return z>0?1-q:q}
+let C=[],M,SW,loaded=0;
+function render(price){
+  const now=Date.now()/1000,start=Math.floor(now/900)*900,left=start+900-now,f=left/900;
+  const last=C[C.length-1],open=last.c,i=C.length-1;
+  if(last.t+900<start){$('hero').className='card';$('hero').textContent='Waiting for the '+clock(start)+' price…';loaded=0;return}
+  const ch=C.slice(-49).map((k,j,a)=>j?k.c-a[j-1].c:0).slice(1);
+  const sd=Math.sqrt(ch.reduce((a,x)=>a+x*x,0)/ch.length)||1;
+  const bias=Math.max(-.5,Math.min(.5,Math.log(M.p/(1-M.p))/1.7));
+  const p=phi((price-open)/(sd*Math.sqrt(Math.max(f,.005)))+bias*Math.sqrt(f));
+  const up=p>=.5,pc=Math.min(99,Math.round(100*(up?p:1-p))),conf=Math.max(1,Math.min(10,1+Math.round((pc-50)*.18)));
+  const x=features(C,i),agree=[],against=[];
+  M.w.forEach((w,j)=>{if(j){const v=w*x[j];if(Math.abs(v)>.01)((v>0)==up?agree:against).push(names[j-1])}});
+  const gap=price-open,side=gap>=0?'above':'below';
+  let why=`price is ${usd(Math.abs(gap))} ${side} the starting price with ${Math.ceil(left/60)} min left`;
+  if(agree.length)why+=`, and ${agree.slice(0,2).join(' and ')} point${agree.length>1?'':'s'} ${up?'up':'down'}`;
+  $('hero').className='card '+(up?'up':'dn');
+  $('hero').innerHTML=`<small>Where will Bitcoin close at ${clock(start+900)}?</small>
+  <div class="big">${up?'▲ UP':'▼ DOWN'}</div>
+  <div style="font-size:1.5rem;font-weight:800">Confidence ${conf}/10</div>
+  <div class="meter">${Array.from({length:10},(_,k)=>`<i class="${k<conf?'on':''}"></i>`).join('')}</div>
+  <p><b>Leaning ${up?'UP':'DOWN'} because</b> ${why}.${against.length?` <small>Working against it: ${against[0]}.</small>`:''}</p>
+  <p style="font-weight:800">${conf<=3?'Too weak. Skip this one.':conf<=6?'Medium. Risky.':'Strong lean, but it can still flip.'}</p>`;
+  const t=Math.floor(left);
+  $('prices').innerHTML=`<div><small>Price to beat</small><br><b>${usd(open)}</b></div><div><small>Now</small><br><b>${usd(price)}</b></div><div><small>Time left</small><br><b>${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}</b></div>`;
+  draw(price,open,sd,bias,f);
+}
+function draw(price,open,sd,bias,f){
+  const from=C.length-32,v=C.slice(from),top=SW.filter(q=>q.top).pop(),bot=SW.filter(q=>!q.top).pop();
+  const target=price+sd*bias*f*.8,range=sd*Math.sqrt(f);
+  const all=[price,open,target+range,target-range,...v.map(k=>k.h),...v.map(k=>k.l)];
+  const hi=Math.max(...all),lo=Math.min(...all);
+  const y=p=>20+(hi-p)/(hi-lo||1)*280,x=i=>6+(i-from)*10;
+  const line=(x1,y1,x2,y2,col,dash)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="1.5" stroke-dasharray="${dash||''}"/>`;
+  const text=(X,Y,t,col)=>`<text x="${X}" y="${Y}" font-size="12" text-anchor="middle" fill="${col||'#eef3f7'}">${t}</text>`;
   let s='';
-  v.forEach((k,j)=>{const i=from+j,col=`var(--${k.c>=k.o?'up':'dn'})`;
-    s+=`<line x1="${x(i)}" x2="${x(i)}" y1="${y(k.h)}" y2="${y(k.l)}" stroke="${col}"/><rect x="${x(i)-4}" width="8" y="${y(Math.max(k.o,k.c))}" height="${Math.max(1,Math.abs(y(k.o)-y(k.c)))}" fill="${col}"/>`});
-  sw.filter(q=>q.i>=from).forEach(q=>s+=`<text x="${x(q.i)}" y="${y(q.v)+(q.top?-7:18)}" text-anchor="middle" font-size="15" fill="var(--ink)">${q.tag}</text>`);
-  s+=`<text x="594" y="12" text-anchor="end" font-size="14" fill="var(--mute)">High ${usd(hi)}</text><text x="594" y="298" text-anchor="end" font-size="14" fill="var(--mute)">Low ${usd(lo)}</text>`;
+  v.forEach((k,j)=>{const i=from+j,col=k.c>=k.o?'#2fd39a':'#ff5d73';s+=line(x(i),y(k.h),x(i),y(k.l),col)+`<rect x="${x(i)-3.5}" width="7" y="${y(Math.max(k.o,k.c))}" height="${Math.max(1,Math.abs(y(k.o)-y(k.c)))}" fill="${col}"/>`});
+  if(top)s+=line(0,y(top.v),400,y(top.v),'#ff5d73','6 4');
+  if(bot)s+=line(0,y(bot.v),400,y(bot.v),'#2fd39a','6 4');
+  s+=line(0,y(open),400,y(open),'#eef3f7','2 3');
+  const up=top&&top.tag=='HH'&&bot&&bot.tag=='HL',pts=SW.filter(q=>q.top!=up&&q.i>=from).slice(-2);
+  if(pts.length==2){const [a,b]=pts,slope=(b.v-a.v)/(b.i-a.i),end=C.length;s+=line(x(a.i),y(a.v),x(end),y(a.v+slope*(end-a.i)),'#ffd24a')}
+  SW.filter(q=>q.i>=from).forEach(q=>s+=text(x(q.i),y(q.v)+(q.top?-6:15),q.tag));
+  const nx=x(C.length),ex=x(C.length+4);
+  s+=`<polygon points="${nx},${y(price)} ${ex},${y(target+range)} ${ex},${y(target-range)}" fill="#4aa8ff" opacity=".3"/>`+line(nx,y(price),ex,y(target),'#4aa8ff')+`<circle cx="${nx}" cy="${y(price)}" r="4" fill="#fff"/>`+text(ex-8,y(target)-4,usd(target),'#8cc8ff');
+  s+=text(30,12,'High '+usd(hi),'#9db0c2')+text(30,316,'Low '+usd(lo),'#9db0c2');
   $('chart').innerHTML=s;
 }
-function explain(c,sw){
-  const top=sw.filter(q=>q.top).pop(),bot=sw.filter(q=>!q.top).pop();
-  const i=c.length-1,r=rsi(c,i),d=c[i].c-c[i-1].c;
-  let trend='Mixed: peaks and valleys disagree, so there is no clear trend.';
-  if(top&&bot){
-    if(top.tag=='HH'&&bot.tag=='HL')trend='Uptrend: the last peak and valley were both higher than the ones before.';
-    if(top.tag=='LH'&&bot.tag=='LL')trend='Downtrend: the last peak and valley were both lower than the ones before.';
-  }
-  let h=`<p><b>${trend}</b></p><p>The last full 15 minutes closed <span class="${d>=0?'up':'dn'}">${d>=0?'higher':'lower'} by ${usd(Math.abs(d))}</span>.</p>`;
-  if(top)h+=`<p>Latest peak (resistance): ${usd(top.v)} at ${clock(c[top.i].t)}. ${c[i].c>top.v?'Price has closed above it, a breakout.':'Price is at or under it.'}</p>`;
-  if(bot)h+=`<p>Latest valley (support): ${usd(bot.v)} at ${clock(c[bot.i].t)}. ${c[i].c<bot.v?'Price has closed below it, a breakdown.':'Price is at or above it.'}</p>`;
-  h+=`<p>RSI is ${r.toFixed(0)}: ${r>70?'it has risen fast.':r<30?'it has fallen fast.':'neither stretched up nor down.'}</p>`;
+function lesson(){
+  const top=SW.filter(q=>q.top).pop(),bot=SW.filter(q=>!q.top).pop(),r=rsi(C,C.length-1);
+  const t=trendAt(C,C.length-1);
+  let h=`<p><b>${t>0?'Uptrend':t<0?'Downtrend':'Sideways or mixed'}.</b> ${t>0?'Peaks and valleys are both getting higher.':t<0?'Peaks and valleys are both getting lower.':'Peaks and valleys disagree, so be careful.'}</p>`;
+  if(top&&bot)h+=`<p>Ceiling near ${usd(top.v)}, floor near ${usd(bot.v)}. A close past either one is a breakout.</p>`;
+  h+=`<p>RSI ${r.toFixed(0)}: ${r>70?'rose fast, may cool off.':r<30?'fell fast, may bounce.':'not stretched.'}</p>`;
+  h+=`<p>Chart-only calls made at the start: <b>${M.hit} right of ${M.n}</b>${M.n?` (${Math.round(100*M.hit/M.n)}%)`:''}. A coin gets about 50%.</p>`;
   $('read').innerHTML=h;
+  const midnight=new Date().setHours(0,0,0,0)/1000;
+  let rows='';
+  for(let i=C.length-1;i>0&&C[i].t+900>midnight;i--){const up=C[i].c>C[i-1].c,g=M.past[C[i].t];rows+=`<tr><td>${clock(C[i].t+900)}</td><td>${usd(C[i].c)}</td><td>${up?'▲':'▼'}</td><td>${g?(g>0?'called up ':'called down ')+((g>0)==up?'✓':'✗'):'no call'}</td></tr>`}
+  $('log').innerHTML=rows;
 }
-const word=s=>s>0?'Higher':s<0?'Lower':'No call';
 async function get(path){
   const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),12000);
-  const r=await fetch(API+path,{signal:stop.signal}).finally(()=>clearTimeout(timer));if(!r.ok)throw Error(r.status);return r.json()}
+  try{const r=await fetch(API+path,{signal:stop.signal});if(!r.ok)throw Error(r.status);return await r.json()}finally{clearTimeout(timer)}
+}
 async function refresh(){
   try{
-    const [raw,tick]=await Promise.all([get('candles?granularity=900'),get('ticker')]);
-    const now=Date.now()/1000;
-    const c=raw.map(([t,l,h,o,c,v])=>({t,l,h,o,c,v})).filter(k=>k.t+900<=now).sort((a,b)=>a.t-b.t);
-    if(c.length<70)throw Error('not enough data');
-    const m=learn(c),sw=swings(c),last=c[c.length-1];
-    $('price').textContent=usd(+tick.price);
-    $('status').textContent='Updated '+new Date().toLocaleTimeString()+'. Refreshes every 10 seconds.';
-    const big=m.w.slice(1).map(Math.abs),top=big.indexOf(Math.max(...big));
-    $('call').innerHTML=`<p><b class="${m.side>0?'up':m.side<0?'dn':''}">${m.side?word(m.side):'Coin flip, no call'}</b> than ${usd(last.c)} by ${clock(last.t+1800)}.</p>
-    <p>Model’s estimate of higher: ${(m.p*100).toFixed(0)}%. It is currently leaning most on ${names[top]} (${m.w[top+1]>0?'expecting it to continue':'expecting a reversal'}).</p>
-    <p><b>Score: ${m.hit} right of ${m.n}${m.n?' ('+(100*m.hit/m.n).toFixed(0)+'%)':''}.</b> A coin gets about 50%.</p>`;
-    banner(c,m,+tick.price);draw(c,sw);explain(c,sw);
-    const midnight=new Date().setHours(0,0,0,0)/1000;
-    let rows='<tr><th>Time</th><th>Price</th><th>Change</th><th>Guess</th></tr>';
-    for(let i=c.length-1;i>0&&c[i].t+900>midnight;i--){
-      const d=c[i].c-c[i-1].c,s=m.past[c[i].t]||0;
-      rows+=`<tr><td>${clock(c[i].t+900)}</td><td>${usd(c[i].c)}</td><td class="${d>=0?'up':'dn'}">${d>=0?'+':'−'}${Math.abs(d).toFixed(2)}</td><td>${word(s)}${s?((s>0)==(d>0)?' ✓':' ✗'):''}</td></tr>`;
+    const now=Date.now()/1000,win=Math.floor(now/900);
+    if(loaded!==win){
+      const raw=await get('candles?granularity=900');
+      C=raw.map(([t,l,h,o,c,v])=>({t,l,h,o,c,v})).filter(k=>k.t+900<=now).sort((a,b)=>a.t-b.t);
+      if(C.length<70)throw Error('not enough data');
+      M=learn(C);SW=swings(C);loaded=win;lesson();
     }
-    $('log').innerHTML=rows;
-  }catch(e){
-    $('status').textContent='Could not get prices ('+e.message+'). Check your internet and open this file in Chrome or Safari, not a preview window. Retrying.';
-  }
-  setTimeout(refresh,10000);
+    const tick=await get('ticker');
+    render(+tick.price);
+    $('status').textContent='Live. Updated '+new Date().toLocaleTimeString()+' (version 3)';
+  }catch(e){$('status').textContent='Connection problem ('+e.message+'). The call above may be old. Retrying…'}
+  setTimeout(refresh,3000);
 }
-$('status').textContent='Contacting Coinbase (version 2)…';
 refresh();
 </script></body></html>
