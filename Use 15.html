@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bitcoin every 15 minutes</title>
+<style>
+:root{--bg:#f3f6f8;--ink:#13212e;--mute:#566675;--card:#fff;--line:#d5dee5;--up:#08775f;--dn:#b8324f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101a24;--ink:#e8eef3;--mute:#9badbc;--card:#182532;--line:#2c3d4d;--up:#4fd1b0;--dn:#ff7f98;color-scheme:dark}}
+body{margin:0;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:auto}
+h1{font-size:1rem;margin:0;color:var(--mute)}h2{font-size:1.15rem;margin:28px 0 8px}
+#price{font-size:2.8rem;font-weight:700;font-variant-numeric:tabular-nums}
+.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
+.up{color:var(--up)}.dn{color:var(--dn)}small{color:var(--mute)}
+svg{width:100%;display:block}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+</style></head><body>
+<h1>Bitcoin price now (US dollars, Coinbase)</h1>
+<div id="big" class="box" aria-live="polite">Waiting for price data.</div>
+<div id="price">Loading…</div><small id="status"></small>
+<h2>Guess made at the start of this 15 minutes, and its score</h2><div class="box" id="call"></div>
+<h2>Last 12 hours</h2><div class="box"><svg id="chart" viewBox="0 0 600 300"></svg>
+<small>HH higher high, LH lower high, HL higher low, LL lower low</small></div>
+<h2>What the chart is doing</h2><div class="box" id="read"></div>
+<h2>Today, every 15 minutes</h2><div class="box"><table id="log"></table></div>
+<h2>How to read it</h2><div class="box">
+<p><b>The big answer:</b> made from the chart at the start of each 15 minutes and held until it closes. The price moving afterward does not change it.</p>
+<p><b>Peak (swing high):</b> a candle whose high tops the two candles on each side. <b>Valley (swing low):</b> the reverse. Each is only confirmed 30 minutes later.</p>
+<p><b>Uptrend:</b> higher highs and higher lows. Buyers are paying more on each push and stepping in sooner on each dip.</p>
+<p><b>Downtrend:</b> lower highs and lower lows.</p>
+<p><b>Support and resistance:</b> the latest valley and peak. Price often pauses there, and sometimes breaks straight through.</p>
+<p><b>RSI:</b> compares recent gains with losses, from 0 to 100. Above 70 has run up fast; below 30 has dropped fast. Neither means it must turn.</p>
+<p><b>The guess:</b> the app weighs six clues, checks each result and adjusts the weights. Short moves are close to random, so judge it by its score, not its confidence.</p></div>
+<script>
+const API='https://api.exchange.coinbase.com/products/BTC-USD/';
+const $=id=>document.getElementById(id);
+const usd=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const clock=t=>new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+
+function rsi(c,i){let g=0,l=0;for(let k=i-13;k<=i;k++){const d=c[k].c-c[k-1].c;d>0?g+=d:l-=d}return g+l?100*g/(g+l):50}
+function trendAt(c,i){
+  const sw=swings(c.slice(Math.max(0,i-95),i+1)),top=sw.filter(q=>q.top).pop(),bot=sw.filter(q=>!q.top).pop();
+  return top&&bot?(top.tag=='HH'&&bot.tag=='HL'?1:top.tag=='LH'&&bot.tag=='LL'?-1:0):0;
+}
+const names=['the last candle','the last 45 minutes','RSI','distance from the 5-hour average','volume behind the last move','the peak and valley trend'];
+function banner(c,m,price){
+  const l=c[c.length-1],x=features(c,c.length-1),s=m.side;
+  const why=m.w.map((w,j)=>({j,v:w*x[j]})).slice(1).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v)).slice(0,3)
+    .map(r=>`<li>${names[r.j-1]} points ${r.v>0?'higher':r.v<0?'lower':'neither way'}</li>`).join('');
+  const b=$('big');b.className='box '+(s>0?'up':s<0?'dn':'');
+  b.innerHTML=`<div style="font-size:3rem;font-weight:800;line-height:1.1">${s>0?'▲ HIGHER':s<0?'▼ LOWER':'TOO CLOSE'}</div>
+  <div style="font-size:1.4rem;font-weight:700">${s?Math.round(100*(s>0?m.p:1-m.p))+'% by the chart reading':'The chart shows no clear edge'}</div>
+  <p style="color:var(--ink)">Call for ${clock(l.t+1800)} compared with ${usd(l.c)} at ${clock(l.t+900)}. Price now: ${usd(price)}.</p>
+  <ul style="color:var(--ink)">${why}</ul><p style="color:var(--ink)">Past calls right: ${m.hit} of ${m.n}${m.n?' ('+Math.round(100*m.hit/m.n)+'%)':''}.</p>`;
+}
+function features(c,i){
+  let size=0,vol=0,avg=0;
+  for(let k=i-19;k<=i;k++){size+=Math.abs(c[k].c-c[k].o);vol+=c[k].v;avg+=c[k].c}
+  size=size/20||1;vol=vol/20||1;avg/=20;
+  const clip=x=>Math.max(-3,Math.min(3,x));
+  const last=clip((c[i].c-c[i].o)/size);
+  return [1,last,clip((c[i].c-c[i-3].c)/size/2),(rsi(c,i)-50)/25,clip((c[i].c-avg)/size/3),clip(last*c[i].v/vol),trendAt(c,i)];
+}
+// Guess each past candle before seeing it, then adjust the weights
+function learn(c){
+  const w=[0,0,0,0,0,0,0],past={};
+  const prob=x=>1/(1+Math.exp(-x.reduce((s,v,j)=>s+v*w[j],0)));
+  const side=p=>p>.52?1:p<.48?-1:0;
+  let hit=0,n=0;
+  for(let i=20;i<c.length-1;i++){
+    const x=features(c,i),p=prob(x),y=c[i+1].c>c[i].c?1:0,s=side(p);
+    past[c[i+1].t]=s;
+    if(s&&i>=60){n++;if((s>0)==(y==1))hit++}
+    x.forEach((v,j)=>w[j]+=.03*((y-p)*v-.01*w[j]));
+  }
+  const p=prob(features(c,c.length-1));
+  return {p,side:side(p),hit,n,past,w};
+}
+function swings(c){
+  const out=[];let ph,pl;
+  for(let i=2;i<c.length-2;i++){
+    const near=[c[i-2],c[i-1],c[i+1],c[i+2]];
+    if(near.every(k=>c[i].h>k.h)){out.push({i,v:c[i].h,top:true,tag:ph==null?'Peak':c[i].h>ph?'HH':'LH'});ph=c[i].h}
+    if(near.every(k=>c[i].l<k.l)){out.push({i,v:c[i].l,top:false,tag:pl==null?'Valley':c[i].l>pl?'HL':'LL'});pl=c[i].l}
+  }
+  return out;
+}
+function draw(c,sw){
+  const from=c.length-48,v=c.slice(from);
+  const hi=Math.max(...v.map(k=>k.h)),lo=Math.min(...v.map(k=>k.l));
+  const y=p=>22+(hi-p)/(hi-lo||1)*252,x=i=>6+(i-from)*12.3;
+  let s='';
+  v.forEach((k,j)=>{const i=from+j,col=`var(--${k.c>=k.o?'up':'dn'})`;
+    s+=`<line x1="${x(i)}" x2="${x(i)}" y1="${y(k.h)}" y2="${y(k.l)}" stroke="${col}"/><rect x="${x(i)-4}" width="8" y="${y(Math.max(k.o,k.c))}" height="${Math.max(1,Math.abs(y(k.o)-y(k.c)))}" fill="${col}"/>`});
+  sw.filter(q=>q.i>=from).forEach(q=>s+=`<text x="${x(q.i)}" y="${y(q.v)+(q.top?-7:18)}" text-anchor="middle" font-size="15" fill="var(--ink)">${q.tag}</text>`);
+  s+=`<text x="594" y="12" text-anchor="end" font-size="14" fill="var(--mute)">High ${usd(hi)}</text><text x="594" y="298" text-anchor="end" font-size="14" fill="var(--mute)">Low ${usd(lo)}</text>`;
+  $('chart').innerHTML=s;
+}
+function explain(c,sw){
+  const top=sw.filter(q=>q.top).pop(),bot=sw.filter(q=>!q.top).pop();
+  const i=c.length-1,r=rsi(c,i),d=c[i].c-c[i-1].c;
+  let trend='Mixed: peaks and valleys disagree, so there is no clear trend.';
+  if(top&&bot){
+    if(top.tag=='HH'&&bot.tag=='HL')trend='Uptrend: the last peak and valley were both higher than the ones before.';
+    if(top.tag=='LH'&&bot.tag=='LL')trend='Downtrend: the last peak and valley were both lower than the ones before.';
+  }
+  let h=`<p><b>${trend}</b></p><p>The last full 15 minutes closed <span class="${d>=0?'up':'dn'}">${d>=0?'higher':'lower'} by ${usd(Math.abs(d))}</span>.</p>`;
+  if(top)h+=`<p>Latest peak (resistance): ${usd(top.v)} at ${clock(c[top.i].t)}. ${c[i].c>top.v?'Price has closed above it, a breakout.':'Price is at or under it.'}</p>`;
+  if(bot)h+=`<p>Latest valley (support): ${usd(bot.v)} at ${clock(c[bot.i].t)}. ${c[i].c<bot.v?'Price has closed below it, a breakdown.':'Price is at or above it.'}</p>`;
+  h+=`<p>RSI is ${r.toFixed(0)}: ${r>70?'it has risen fast.':r<30?'it has fallen fast.':'neither stretched up nor down.'}</p>`;
+  $('read').innerHTML=h;
+}
+const word=s=>s>0?'Higher':s<0?'Lower':'No call';
+async function get(path){const r=await fetch(API+path);if(!r.ok)throw Error(r.status);return r.json()}
+async function refresh(){
+  try{
+    const [raw,tick]=await Promise.all([get('candles?granularity=900'),get('ticker')]);
+    const now=Date.now()/1000;
+    const c=raw.map(([t,l,h,o,c,v])=>({t,l,h,o,c,v})).filter(k=>k.t+900<=now).sort((a,b)=>a.t-b.t);
+    if(c.length<70)throw Error('not enough data');
+    const m=learn(c),sw=swings(c),last=c[c.length-1];
+    $('price').textContent=usd(+tick.price);
+    $('status').textContent='Updated '+new Date().toLocaleTimeString()+'. Refreshes every 10 seconds.';
+    const big=m.w.slice(1).map(Math.abs),top=big.indexOf(Math.max(...big));
+    $('call').innerHTML=`<p><b class="${m.side>0?'up':m.side<0?'dn':''}">${m.side?word(m.side):'Coin flip, no call'}</b> than ${usd(last.c)} by ${clock(last.t+1800)}.</p>
+    <p>Model’s estimate of higher: ${(m.p*100).toFixed(0)}%. It is currently leaning most on ${names[top]} (${m.w[top+1]>0?'expecting it to continue':'expecting a reversal'}).</p>
+    <p><b>Score: ${m.hit} right of ${m.n}${m.n?' ('+(100*m.hit/m.n).toFixed(0)+'%)':''}.</b> A coin gets about 50%.</p>`;
+    banner(c,m,+tick.price);draw(c,sw);explain(c,sw);
+    const midnight=new Date().setHours(0,0,0,0)/1000;
+    let rows='<tr><th>Time</th><th>Price</th><th>Change</th><th>Guess</th></tr>';
+    for(let i=c.length-1;i>0&&c[i].t+900>midnight;i--){
+      const d=c[i].c-c[i-1].c,s=m.past[c[i].t]||0;
+      rows+=`<tr><td>${clock(c[i].t+900)}</td><td>${usd(c[i].c)}</td><td class="${d>=0?'up':'dn'}">${d>=0?'+':'−'}${Math.abs(d).toFixed(2)}</td><td>${word(s)}${s?((s>0)==(d>0)?' ✓':' ✗'):''}</td></tr>`;
+    }
+    $('log').innerHTML=rows;
+  }catch(e){
+    $('status').textContent='Could not get prices ('+e.message+'). Check your internet and open this file in Chrome or Safari, not a preview window. Retrying.';
+  }
+  setTimeout(refresh,10000);
+}
+refresh();
+</script></body></html>
