@@ -18,12 +18,13 @@ summary{font-weight:700;font-size:1.05rem}
 table{width:100%;border-collapse:collapse}td{padding:5px 2px;border-bottom:1px solid #31445a}
 </style></head><body>
 <div id="hero" class="card">Loading prices…</div>
+<div id="fc" class="card"></div>
 <div class="card row" id="prices"></div>
 <div class="card"><svg id="chart" viewBox="0 0 400 320"></svg>
 <small>White dashes: price to beat. Red: resistance (ceiling). Green: support (floor). Yellow: trend line. Blue cone: where price will likely be at the close, not a promise.<br>HH/LH: higher or lower peak. HL/LL: higher or lower valley.</small></div>
 <details class="card" open><summary>Lesson from this chart</summary><div id="read"></div></details>
 <details class="card"><summary>Today’s results</summary><table id="log"></table></details>
-<details class="card"><summary>How the call works</summary><p>Early in each 15 minutes it leans on the chart. As time runs out, where the price is compared with the price to beat counts more. Confidence 1–3 is close to a coin flip, so skip it.</p><p>Even a high number can lose. A bet only makes sense if the real chance is better than the payout implies, after fees.</p></details>
+<details class="card"><summary>How the call works</summary><p>The forecast is made once per 15 minutes from the 15-minute and 1-hour charts and doesn’t change until the next window. The live call updates every few seconds. Early in each 15 minutes the live call leans on the chart. As time runs out, where the price is compared with the price to beat counts more. Confidence 1–3 is close to a coin flip, so skip it.</p><p>Even a high number can lose. A bet only makes sense if the real chance is better than the payout implies, after fees.</p></details>
 <small id="status">Contacting Coinbase…</small>
 <script>
 window.onerror=(m,s,l)=>{document.getElementById('status').textContent='App error: '+m+' (line '+l+')'};
@@ -38,18 +39,20 @@ function trendAt(c,i){
   const sw=swings(c.slice(Math.max(0,i-95),i+1)),top=sw.filter(q=>q.top).pop(),bot=sw.filter(q=>!q.top).pop();
   return top&&bot?(top.tag=='HH'&&bot.tag=='HL'?1:top.tag=='LH'&&bot.tag=='LL'?-1:0):0;
 }
-const names=['the last candle','the last 45 minutes','RSI','distance from the 5-hour average','volume behind the last move','the peak and valley trend'];
+const names=['the last candle','the last 45 minutes','RSI','distance from the 5-hour average','volume behind the last move','the peak and valley trend','the 1-hour trend','the 1-hour RSI'];
+let H=[];
+function hctx(t){let k=H.length-1;while(k>=0&&H[k].t+3600>t)k--;return k<20?[0,0]:[trendAt(H,k),(rsi(H,k)-50)/25]}
 function features(c,i){
   let size=0,vol=0,avg=0;
   for(let k=i-19;k<=i;k++){size+=Math.abs(c[k].c-c[k].o);vol+=c[k].v;avg+=c[k].c}
   size=size/20||1;vol=vol/20||1;avg/=20;
   const clip=x=>Math.max(-3,Math.min(3,x));
   const last=clip((c[i].c-c[i].o)/size);
-  return [1,last,clip((c[i].c-c[i-3].c)/size/2),(rsi(c,i)-50)/25,clip((c[i].c-avg)/size/3),clip(last*c[i].v/vol),trendAt(c,i)];
+  return [1,last,clip((c[i].c-c[i-3].c)/size/2),(rsi(c,i)-50)/25,clip((c[i].c-avg)/size/3),clip(last*c[i].v/vol),trendAt(c,i),...hctx(c[i].t+900)];
 }
 // Guess each past candle before seeing it, then adjust the weights
 function learn(c){
-  const w=[0,0,0,0,0,0,0],past={};
+  const w=[0,0,0,0,0,0,0,0,0],past={};
   const prob=x=>1/(1+Math.exp(-x.reduce((s,v,j)=>s+v*w[j],0)));
   const side=p=>p>.52?1:p<.48?-1:0;
   let hit=0,n=0;
@@ -97,6 +100,16 @@ function render(price){
   <p style="font-weight:800">${conf<=3?'Too weak. Skip this one.':conf<=6?'Medium. Risky.':'Strong lean, but it can still flip.'}</p>`;
   const t=Math.floor(left);
   $('prices').innerHTML=`<div><small>Price to beat</small><br><b>${usd(open)}</b></div><div><small>Now</small><br><b>${usd(price)}</b></div><div><small>Time left</small><br><b>${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}</b></div>`;
+  const fp=M.p,fup=fp>=.5,fpc=Math.round(100*(fup?fp:1-fp)),fconf=Math.max(1,Math.min(10,1+Math.round((fpc-50)*.3)));
+  const mv=sd*.8*(2*fp-1),tgt=open+mv,fx=M.w.map((w,j)=>({j,v:w*x[j]})).slice(1).filter(r=>(r.v>0)==fup&&Math.abs(r.v)>.01).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v)).slice(0,3);
+  const same=fup==up,hr=H.length>20;
+  $('fc').className='card '+(fup?'up':'dn');
+  $('fc').innerHTML=`<small>CHART FORECAST for the ${clock(start+900)} close (set at ${clock(start)}, from chart patterns)</small>
+  <div style="font-size:2.2rem;font-weight:900" class="big">${fup?'▲ UP':'▼ DOWN'} <span style="font-size:1.2rem;color:#eef3f7">${fconf}/10</span></div>
+  <p>Most likely landing zone: <b>${usd(tgt-sd)} to ${usd(tgt+sd)}</b>, centered near ${usd(tgt)}.</p>
+  <p><b>Why:</b> ${fx.length?fx.map(r=>names[r.j-1]).join(', ')+' point'+(fx.length>1?'':'s')+(fup?' up':' down')+'.':'the signals are weak and nearly cancel out.'}${hr?'':' (1-hour data was unavailable.)'}</p>
+  <p style="font-weight:800;color:#eef3f7">${same?(Math.min(conf,fconf)>=5?'BOTH AGREE: '+(up?'UP':'DOWN')+'. Strongest setup.':'Both lean '+(up?'up':'down')+', but weakly. Be careful.'):'THEY DISAGREE. The live call and the chart forecast point opposite ways. Skip or wait.'}</p>
+  <small>Forecast record: ${M.hit} right of ${M.n}${M.n?' ('+Math.round(100*M.hit/M.n)+'%)':''} over the last 3 days.</small>`;
   draw(price,open,sd,bias,f);
 }
 function draw(price,open,sd,bias,f){
@@ -144,11 +157,12 @@ async function refresh(){
       const raw=await get('candles?granularity=900');
       C=raw.map(([t,l,h,o,c,v])=>({t,l,h,o,c,v})).filter(k=>k.t+900<=now).sort((a,b)=>a.t-b.t);
       if(C.length<70)throw Error('not enough data');
+      try{H=(await get('candles?granularity=3600')).map(([t,l,h,o,c,v])=>({t,l,h,o,c,v})).filter(k=>k.t+3600<=now).sort((a,b)=>a.t-b.t)}catch(e){H=[]}
       M=learn(C);SW=swings(C);loaded=win;lesson();
     }
     const tick=await get('ticker');
     render(+tick.price);
-    $('status').textContent='Live. Updated '+new Date().toLocaleTimeString()+' (version 3)';
+    $('status').textContent='Live. Updated '+new Date().toLocaleTimeString()+' (version 4)';
   }catch(e){$('status').textContent='Connection problem ('+e.message+'). The call above may be old. Retrying…'}
   setTimeout(refresh,3000);
 }
