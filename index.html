@@ -24,13 +24,14 @@ nav button.on,.chips button.on{background:#2b6fd6;color:#fff}.chips{display:flex
 <div id="btc">
 <div id="hero" class="card">Loading prices…</div>
 <div id="fc" class="card"></div>
+<div id="now" class="card"></div>
 <div class="card row" id="prices"></div>
 <div class="card"><svg id="chart" viewBox="0 0 400 320"></svg>
 <small>White dashes: price to beat. Red: resistance (ceiling). Green: support (floor). Yellow: trend line. Gray curves: Bollinger bands (the normal range). Blue cone: where price will likely be at the close, not a promise.<br>HH/LH: higher or lower peak. HL/LL: higher or lower valley.</small></div>
 <details class="card" open><summary>Lesson from this chart</summary><div id="read"></div></details>
 <details class="card" open><summary>Chart data</summary><div id="cd"></div></details>
 <details class="card"><summary>Today’s results</summary><table id="log"></table></details>
-<details class="card"><summary>How the call works</summary><p>The forecast is made once per 15 minutes from the 15-minute and 1-hour charts and doesn’t change until the next window. The live call updates every few seconds. Early in each 15 minutes the live call leans on the chart. As time runs out, where the price is compared with the price to beat counts more. Confidence 1–3 is close to a coin flip, so skip it.</p><p>Even a high number can lose. A bet only makes sense if the real chance is better than the payout implies, after fees.</p></details>
+<details class="card"><summary>How the call works</summary><p>There is one call per 15 minutes, made from the 1-minute, 15-minute and 1-hour charts and locked. The live tracker only shows how that window is going. It saves every call and grades it, while the app is open. Confidence 1–3 is close to a coin flip.</p><p>Even a high number can lose. A bet only makes sense if the real chance is better than the payout implies, after fees.</p></details>
 <small id="status">Contacting Coinbase…</small>
 </div>
 <div id="sp" style="display:none"><div class="card" id="rep">Loading games…</div><div class="chips" id="chips"></div><div id="spv"></div><small id="spst"></small></div>
@@ -75,14 +76,14 @@ function learn(c){
   for(let i=24;i<n;i++)X[i]=features(c,i);
   const ts=Math.floor(24+(n-25)*.7);
   for(let e=0;e<4;e++)for(let i=24;i<ts;i++)upd(X[i],c[i+1].c>c[i].c?1:0);
-  const past={},preds=[];
+  const past={},preds=[],pp={};
   for(let i=ts;i<n-1;i++){
     const p=prob(X[i]),y=c[i+1].c>c[i].c?1:0,st=Math.abs(p-.5);
-    past[c[i+1].t]=st>.02?(p>.5?1:-1):0;
+    pp[c[i+1].t]=p;past[c[i+1].t]=st>.02?(p>.5?1:-1):0;
     preds.push({st,ok:(p>.5)==(y==1)});upd(X[i],y);
   }
   const p=prob(X[n-1]),st=Math.abs(p-.5),sig=preds.filter(r=>r.st>.02),near=preds.filter(r=>r.st>=st-.02&&r.st<=st+.04);
-  return {p,side:st>.02?(p>.5?1:-1):0,hit:sig.filter(r=>r.ok).length,n:sig.length,past,w,calib:{k:near.filter(r=>r.ok).length,n:near.length}};
+  return {p,side:st>.02?(p>.5?1:-1):0,pp,hit:sig.filter(r=>r.ok).length,n:sig.length,past,w,calib:{k:near.filter(r=>r.ok).length,n:near.length}};
 }
 function swings(c){
   const out=[];let ph,pl;
@@ -102,7 +103,7 @@ function render(price){
   if(last.t+900<start){$('hero').className='card';$('hero').textContent='Waiting for the '+clock(start)+' price…';loaded=0;return}
   const ch=C.slice(-49).map((k,j,a)=>j?k.c-a[j-1].c:0).slice(1);
   const sd=Math.sqrt(ch.reduce((a,x)=>a+x*x,0)/ch.length)||1;
-  const bias=Math.max(-.6,Math.min(.6,Math.log(M.p/(1-M.p))/1.7+(BK==null?0:(BK-.5)*.8)));
+  const bias=Math.max(-.6,Math.min(.6,Math.log((ONE.use?ONE.p:M.p)/(1-(ONE.use?ONE.p:M.p)))/1.7+(BK==null?0:(BK-.5)*.8)));
   const p=phi((price-open)/(sd*Math.sqrt(Math.max(f,.005)))+bias*Math.sqrt(f));
   const up=p>=.5,pc=Math.min(99,Math.round(100*(up?p:1-p))),conf=Math.max(1,Math.min(10,1+Math.round((pc-50)*.18)));
   const x=features(C,i),agree=[],against=[];
@@ -110,26 +111,23 @@ function render(price){
   const gap=price-open,side=gap>=0?'above':'below';
   let why=`price is ${usd(Math.abs(gap))} ${side} the starting price with ${Math.ceil(left/60)} min left`;
   if(agree.length)why+=`, and ${agree.slice(0,2).join(' and ')} point${agree.length>1?'':'s'} ${up?'up':'down'}`;
-  $('hero').className='card '+(up?'up':'dn');
-  $('hero').innerHTML=`<small>Where will Bitcoin close at ${clock(start+900)}?</small>
-  <div class="big">${up?'▲ UP':'▼ DOWN'}</div>
-  <div style="font-size:1.5rem;font-weight:800">Confidence ${conf}/10</div>
-  <div class="meter">${Array.from({length:10},(_,k)=>`<i class="${k<conf?'on':''}"></i>`).join('')}</div>
-  <p><b>Leaning ${up?'UP':'DOWN'} because</b> ${why}.${against.length?` <small>Working against it: ${against[0]}.</small>`:''}</p>
-  <p style="font-weight:800">${conf<=3?'Too weak. Skip this one.':conf<=6?'Medium. Risky.':'Strong lean, but it can still flip.'}</p>`;
   const t=Math.floor(left);
   $('prices').innerHTML=`<div><small>Price to beat</small><br><b>${usd(open)}</b></div><div><small>Now</small><br><b>${usd(price)}</b></div><div><small>Time left</small><br><b>${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}</b></div>`;
-  const fp=M.p,fup=fp>=.5,fpc=Math.round(100*(fup?fp:1-fp)),fconf=Math.max(1,Math.min(10,1+Math.round((fpc-50)*.3)));
-  const mv=sd*.8*(2*fp-1),tgt=open+mv,fx=M.w.map((w,j)=>({j,v:w*x[j]})).slice(1).filter(r=>(r.v>0)==fup&&Math.abs(r.v)>.01).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v)).slice(0,3);
-  const same=fup==up,hr=H.length>20;
-  logPred(start,fup,fp);
-  $('fc').className='card '+(fup?'up':'dn');
-  $('fc').innerHTML=`<small>CHART FORECAST for the ${clock(start+900)} close (set at ${clock(start)}, from chart patterns)</small>
-  <div style="font-size:2.2rem;font-weight:900" class="big">${fup?'▲ UP':'▼ DOWN'} <span style="font-size:1.2rem;color:#eef3f7">${fconf}/10</span></div>
-  <p>Most likely landing zone: <b>${usd(tgt-sd)} to ${usd(tgt+sd)}</b>, centered near ${usd(tgt)}.</p>
-  <p><b>Why:</b> ${fx.length?fx.map(r=>names[r.j-1]).join(', ')+' point'+(fx.length>1?'':'s')+(fup?' up':' down')+'.':'the signals are weak and nearly cancel out.'}${hr?'':' (1-hour data was unavailable.)'}</p>
-  <p style="font-weight:800;color:#eef3f7">${same?(Math.min(conf,fconf)>=5?'BOTH AGREE: '+(up?'UP':'DOWN')+'. Strongest setup.':'Both lean '+(up?'up':'down')+', but weakly. Be careful.'):'THEY DISAGREE. The live call and the chart forecast point opposite ways. Skip or wait.'}</p>
-  <small>Forecast record: ${M.hit} right of ${M.n}${M.n?' ('+Math.round(100*M.hit/M.n)+'%)':''} on days it never trained on.${LR&&LR.n?`<br><b>Live record (forecasts it made in real time): ${LR.k} right of ${LR.n} (${Math.round(100*LR.k/LR.n)}%)${LR.n2>=10?`, last ${LR.n2}: ${Math.round(100*LR.k2/LR.n2)}%`:''}.</b>`:'<br>Live record starts now: it saves each forecast and grades it after the close.'}<br>Archive: ${(ARCH/96).toFixed(0)} days of candles, growing every day.${M.calib.n>=8?`<br>At this confidence level it was right ${M.calib.k} of ${M.calib.n} (${Math.round(100*M.calib.k/M.calib.n)}%).`:''}</small>`;
+  const hr=H.length>20;
+  const np=ONE.use?ONE.p:M.p;
+  logPred(start,np>=.5,np);
+  const lock=(LS.g('btcLog')||{})[start]||[np>=.5?1:-1,np],fup=lock[0]>0,fp=lock[1];
+  const fpc=Math.round(100*(fup?fp:1-fp)),fconf=Math.max(1,Math.min(10,1+Math.round((fpc-50)*.3)));
+  const fx=M.w.map((w,j)=>({j,v:w*x[j]})).slice(1).filter(r=>(r.v>0)==fup&&Math.abs(r.v)>.01).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v)).slice(0,3);
+  $('hero').className='card '+(fup?'up':'dn');
+  $('hero').innerHTML=`<small>THE CALL for the ${clock(start+900)} close (locked at ${clock(start)})</small>
+  <div class="big">${fup?'▲ UP':'▼ DOWN'}</div><div style="font-size:1.5rem;font-weight:800">Confidence ${fconf}/10</div>
+  <div class="meter">${Array.from({length:10},(_,k)=>`<i class="${k<fconf?'on':''}"></i>`).join('')}</div>
+  <p style="font-weight:800">${fconf<=3?'Too weak. Skip this one.':fconf<=6?'Medium. Risky.':'Strong lean, but it can still lose.'}</p>`;
+  $('fc').className='card';
+  $('fc').innerHTML=`<p><b>Why:</b> ${fx.length?fx.map(r=>names[r.j-1]).join(', '):'signals are weak'}${ONE.use?', plus the 1-minute chart':''}.${hr?'':' (1-hour data unavailable.)'}</p>
+  <small>${LR&&LR.n?`<b>Real-time record: ${LR.k} of ${LR.n} (${Math.round(100*LR.k/LR.n)}%)</b>`:'Real-time record starts now.'}<br>Backtest, 15-minute model: ${M.hit} of ${M.n}.${ONE.n>0?`<br>Same windows: with 1-minute ${Math.round(100*ONE.hs/ONE.n)}%, without ${Math.round(100*ONE.hb/ONE.n)}% (${ONE.n} tested). ${ONE.use?'1-minute is ON.':'1-minute is off until it has enough tests and does at least as well.'}`:''}</small>`;
+  $('now').innerHTML=`<small>LIVE TRACKER (where it stands, not a new pick)</small><p>Price is <b>${usd(Math.abs(gap))} ${side}</b> the price to beat with ${Math.ceil(left/60)} min left. Chance it finishes ${up?'above':'below'}: <b>${pc}%</b>.${up!=fup?' It is currently going against the call.':''}</p>`;
   cdata(price,sd);
   draw(price,open,sd,bias,f);
 }
@@ -193,6 +191,31 @@ let LR=null,ARCH=0;
 function agg(c,sec){const o=[];let u=null;c.forEach(k=>{const b=Math.floor(k.t/sec)*sec;if(!u||u.t!==b){if(u&&u.n===sec/900)o.push(u);u={t:b,o:k.o,h:k.h,l:k.l,c:k.c,v:k.v,n:1}}else{u.h=Math.max(u.h,k.h);u.l=Math.min(u.l,k.l);u.c=k.c;u.v+=k.v;u.n++}});if(u&&u.n===sec/900)o.push(u);return o}
 function logPred(start,up,p){const g=LS.g('btcLog')||{};if(g[start])return;g[start]=[up?1:-1,Math.round(p*1000)/1000];const ks=Object.keys(g).sort();while(ks.length>3000)delete g[ks.shift()];LS.s('btcLog',g)}
 function grade(){const g=LS.g('btcLog')||{},ix={};C.forEach((k,i)=>ix[k.t]=i);let k=0,n=0,k50=0,n50=0;Object.keys(g).sort().forEach(t=>{const i=ix[t];if(i>0){const ok=(g[t][0]>0)==(C[i].c>C[i-1].c);n++;k+=ok;n50++;k50+=ok;if(n50>50){}}});const L=Object.keys(g).sort().filter(t=>ix[t]>0).slice(-50);const k2=L.filter(t=>(g[t][0]>0)==(C[ix[t]].c>C[ix[t]-1].c)).length;LR={k,n,k2,n2:L.length}}
+// 1-minute candles: a second model that learns on top of the 15-minute one
+let ONE={p:null,n:0};
+function mf(a){if(a.length<12)return 0;const hi=Math.max(...a.map(r=>r[2])),lo=Math.min(...a.map(r=>r[1])),g=hi-lo||1,cl=a[a.length-1][4];
+  let v=0,t=0;a.forEach(r=>{v+=r[5];t+=r[5]*Math.sign(r[4]-r[3])});
+  return [(cl-a[Math.max(0,a.length-6)][4])/g,(cl-a[0][3])/g,v?t/v:0,(cl-lo)/g-.5,(cl-a[a.length-2][4])/g]}
+async function oneMin(start){
+  const m=LS.g('btcM1')||{},keys=Object.keys(m).map(Number),old=keys.length?Math.min(...keys):start,want=[];
+  for(let w=start;w>start-400*900;w-=900)if(!(w in m))want.push(w);
+  if(keys.length<3000)for(let w=old-900;w>old-101*900;w-=900)if(!(w in m)&&!want.includes(w))want.push(w);
+  want.sort((a,b)=>b-a);
+  for(let k=0;k<26&&want.length;k++){
+    const top=want[0],a=top-19*900,iso=t=>new Date(t*1000).toISOString();
+    try{const r=await get('candles?granularity=60&start='+iso(a-900)+'&end='+iso(top-60));r.sort((x,y)=>x[0]-y[0]);
+      for(let w=a;w<=top;w+=900)m[w]=mf(r.filter(q=>q[0]>=w-900&&q[0]<w))}catch(e){break}
+    while(want.length&&want[0]>=a)want.shift();
+    await new Promise(f=>setTimeout(f,150));
+  }
+  Object.keys(m).sort().slice(0,-3000).forEach(k=>delete m[k]);LS.s('btcM1',m);
+  const v=[0,1,0,0,0,0,0],go=x=>1/(1+Math.exp(-x.reduce((q,z,j)=>q+z*v[j],0))),X=t=>[1,Math.log(M.pp[t]/(1-M.pp[t])),...m[t]],ix={};C.forEach((k,i)=>ix[k.t]=i);
+  let n=0,hs=0,hb=0;
+  Object.keys(M.pp).map(Number).sort((a,b)=>a-b).forEach(t=>{const i=ix[t];if(!m[t]||!i)return;const x=X(t),p=go(x),y=C[i].c>C[i-1].c?1:0;
+    if(++n>50){hs+=(p>.5)==y;hb+=(M.pp[t]>.5)==y}x.forEach((z,j)=>v[j]+=.02*((y-p)*z-.01*(v[j]-(j==1))))});
+  let p=null;if(m[start]){const l=Math.log(M.p/(1-M.p));p=go([1,l,...m[start]])}
+  ONE={p,n:n-50,hs,hb,use:p!=null&&n>=200&&hs>=hb};
+}
 async function refresh(){
   try{
     const now=Date.now()/1000,win=Math.floor(now/900);
@@ -204,15 +227,15 @@ async function refresh(){
       const mp={};arch.concat(fresh.flat(),back.flat()).forEach(r=>{if(r[0]+900<=now)mp[r[0]]=r});
       const all=Object.keys(mp).map(Number).sort((a,b)=>a-b).slice(-8000).map(t=>mp[t]);
       LS.s('btcArch',all);ARCH=all.length;
-      C=all.slice(-4000).map(([t,l,h,o,c,v])=>({t,l,h,o,c,v}));
+      C=all.slice(-8000).map(([t,l,h,o,c,v])=>({t,l,h,o,c,v}));
       if(C.length<70)throw Error('not enough data');
       H=agg(C,3600);Dd=agg(C,86400);
-      M=learn(C);SW=swings(C);loaded=win;grade();lesson();
+      M=learn(C);await oneMin(win*900);SW=swings(C);loaded=win;grade();lesson();
     }
     const tick=await get('ticker');
     try{const b=await get('book?level=2'),p0=+tick.price,sum=(a,f)=>a.filter(f).reduce((q,r)=>q+ +r[1],0),bu=sum(b.bids,r=>+r[0]>=p0*.998),se=sum(b.asks,r=>+r[0]<=p0*1.002);BK=bu+se?bu/(bu+se):null}catch(e){BK=null}
     render(+tick.price);
-    $('status').textContent='Live. Updated '+new Date().toLocaleTimeString()+' (version 8)';
+    $('status').textContent='Live. Updated '+new Date().toLocaleTimeString()+' (version 9)';
   }catch(e){$('status').textContent='Connection problem ('+e.message+'). The call above may be old. Retrying…'}
   setTimeout(refresh,3000);
 }
@@ -261,6 +284,7 @@ function build(lg,ev){
       why:(mk!=null?'Market says '+pc(mk)+' (vig removed). ':'')+'Our blend: '+pc(k.p)+(rh&&ra?'. Records '+(ra.s)+' (away) vs '+(rh.s)+' (home).':'.')});
   }
   const gm=games[games.length-1];
+  if(hs!=null){const k='pre_'+ev.id,o0=LS.g(k),first=o0?o0[2]:-hs;LS.s(k,[-hs,Number(o.overUnder)||null,first]);gm.open=first}
   if(hs!=null){
     const mm=-hs,mod=(1-wt)*mm+wt*recM;gm.mod=mod;const pH=phi((mod-mm)/c.sd),hm=pH>=.5,p=Math.min(.6,hm?pH:1-pH);
     picks.push({lg,id:ev.id,game,date,type:'Spread',label:(hm?nm(Hh):nm(Aa))+' '+sg(hm?hs:-hs),p,d:1.909,ev:p*1.909-1,
@@ -285,15 +309,32 @@ async function load(){
   loadedAt=Date.now();busy=false;render();
 }
 const pl=a=>a.length?a.slice(0,5).map(x=>E(x.n)+(x.p?' ('+x.p+')':'')+' '+x.s).join(', ')+(a.length>5?' +'+(a.length-5)+' more':''):'none listed';
-const rpt=g=>`<details><summary style="color:#8cc8ff">Full report</summary>${g.real?`<small>Scoring per game (for/against): ${E(g.an)} ${g.pa.of.toFixed(1)}/${g.pa.df.toFixed(1)}, ${E(g.hn)} ${g.ph.of.toFixed(1)}/${g.ph.df.toFixed(1)}</small>`:'<small>Scoring stats were unavailable, so this game uses records only.</small>'}${g.mod!=null?`<small>Our margin: ${E(g.hn)} by ${g.mod.toFixed(1)}. Market: ${g.mm.toFixed(1)}.</small>`:''}${g.mdt!=null?`<small>Our total: ${g.mdt.toFixed(1)}. Market: ${g.mt}.</small>`:''}<small>Injuries, ${E(g.an)}: ${pl(g.ia)}</small><small>Injuries, ${E(g.hn)}: ${pl(g.ih)}</small></details>`;
+const rpt=g=>`<details><summary style="color:#8cc8ff">Full report</summary>${g.open!=null&&g.open!==g.mm?`<small>Line moved: ${E(g.hn)} margin ${g.open} to ${g.mm} since you first saw it.</small>`:''}${g.real?`<small>Scoring per game (for/against): ${E(g.an)} ${g.pa.of.toFixed(1)}/${g.pa.df.toFixed(1)}, ${E(g.hn)} ${g.ph.of.toFixed(1)}/${g.ph.df.toFixed(1)}</small>`:'<small>Scoring stats were unavailable, so this game uses records only.</small>'}${g.mod!=null?`<small>Our margin: ${E(g.hn)} by ${g.mod.toFixed(1)}. Market: ${g.mm.toFixed(1)}.</small>`:''}${g.mdt!=null?`<small>Our total: ${g.mdt.toFixed(1)}. Market: ${g.mt}.</small>`:''}<small>Injuries, ${E(g.an)}: ${pl(g.ia)}</small><small>Injuries, ${E(g.hn)}: ${pl(g.ih)}</small></details>`;
 const F=()=>picks.filter(x=>on[x.lg]&&(ml||x.type!=='Moneyline'));
 function legs(list,n,skip){const used={},out=[];for(const x of list.slice(skip||0)){if(!used[x.id]){used[x.id]=1;out.push(x);if(out.length==n)break}}return out.length==n?out:null}
 function combo(l){const p=l.reduce((a,x)=>a*x.p,1),d=l.reduce((a,x)=>a*(x.d||1.909),1);return {p,d,ev:p*d-1}}
 const card=x=>`<div class="pk"><div class="row"><b>${E(x.label)}</b><b>${tier(conf(x.p))} · ${conf(x.p)}/10</b></div><small>${L[x.lg].n} · ${x.type} · ${E(x.game)} · ${when(x.date)}</small><div class="meter" style="--n:${conf(x.p)}"><i style="width:${conf(x.p)*10}%"></i></div><small>Win chance ${pc(x.p)} · Odds ${x.d?am(x.d):'n/a'} · Value ${evs(x.ev)}</small><small>${E(x.why)}</small></div>`;
 const pcard=(t,l,note)=>{if(!l)return `<div class="pk"><b>${t}</b><small>Not enough games for this one.</small></div>`;const c=combo(l);return `<div class="pk"><div class="row"><b>${t}</b><b>${am(c.d)}</b></div>${l.map(x=>`<div>• ${E(x.label)} <small>(${L[x.lg].n}, ${pc(x.p)})</small></div>`).join('')}<small>Chance all hit ${pc(c.p)} · Value per $1 bet ${(c.ev>=0?'+$':'-$')+Math.abs(c.ev).toFixed(2)}</small>${note?'<small>'+note+'</small>':''}</div>`};
+function sgp(){const out=games.filter(g=>on[g.lg]&&g.mm!=null).map(g=>{
+  const a=picks.find(x=>x.id===g.id&&x.type==='Spread'),b=picks.find(x=>x.id===g.id&&x.type==='Total');if(!a||!b)return null;
+  const fav=a.label.startsWith(g.hn+' ')===(g.mm>0),over=b.label.startsWith('Over'),rho=(fav===over?1:-1)*.08;
+  const p=a.p*b.p+rho*Math.sqrt(a.p*(1-a.p)*b.p*(1-b.p));return {g,a,b,p}}).filter(Boolean).sort((x,y)=>y.p-x.p);
+  return out.map(r=>`<div class="pk"><b>${E(r.g.game)}</b><div>• ${E(r.a.label)}</div><div>• ${E(r.b.label)}</div><small>Both hit: about ${pc(r.p)}. Only bet if your book pays ${am(1/r.p)} or better.</small></div>`).join('')||'<div class="pk">No games with both a spread and a total yet.</div>'}
+let live=[],liveAt=0,liveBusy=false;
+async function loadLive(){if(liveBusy)return;liveBusy=true;const out=[];
+  await Promise.allSettled(Object.keys(L).filter(k=>k!=='mma').map(async lg=>{
+    const j=await(await fetch('https://site.api.espn.com/apis/site/v2/sports/'+L[lg].p+'/scoreboard')).json();
+    (j.events||[]).forEach(ev=>{const st=ev.status,cp=ev.competitions&&ev.competitions[0];if(!cp||!st||st.type.state!=='in')return;
+      const h=cp.competitors.find(x=>x.homeAway==='home'),a=cp.competitors.find(x=>x!==h),c=L[lg];
+      const len={nfl:[4,900],nba:[4,720],nhl:[3,1200]}[lg];
+      let f=len?((len[0]-st.period)*len[1]+st.clock)/(len[0]*len[1]):(9.5-st.period)/9;f=Math.max(.04,Math.min(1,f));
+      const pre=LS.g('pre_'+ev.id),m=pre?pre[0]:c.hfa,d=h.score-a.score,p=phi((d+m*f)/(c.sd*Math.sqrt(f))),hw=p>=.5;
+      const tm=x=>x.team.shortDisplayName,q=Math.min(.97,hw?p:1-p),tot=pre&&pre[1];
+      out.push({lg,q,html:`<div class="pk"><b>${E(tm(a))} ${E(a.score)}, ${E(tm(h))} ${E(h.score)}</b><small>${c.n} · ${E(st.type.shortDetail)}</small><div>${q<.6?'Too close. Pass.':`Lean: <b>${E(tm(hw?h:a))}</b> to win, ${pc(q)}. Only bet at ${am(1/q)} or better.`}</div>${tot?`<small>On pace model total: ${(+h.score+ +a.score+tot*f).toFixed(1)} (pregame line ${tot})</small>`:''}${pre?'':'<small>No pregame line saved, so this is weaker.</small>'}</div>`})})}));
+  live=out.sort((a,b)=>b.q-a.q);liveAt=Date.now();liveBusy=false;if(view==='l')render()}
 function render(){
   const f=F(),top=f[0],val=f.filter(x=>x.ev!=null).sort((a,b)=>b.ev-a.ev)[0],pos=f.filter(x=>x.ev!=null&&x.ev>0).length;
-  $('chips').innerHTML=Object.keys(L).map(k=>`<button class="${on[k]?'on':''}" onclick="SPT.lg('${k}')">${L[k].n}</button>`).join('')+`<button class="${ml?'on':''}" onclick="SPT.ml()">Moneylines ${ml?'on':'off'}</button>`+['b:Straight bets','p:Parlays','g:All games'].map(s=>{const[a,b]=s.split(':');return `<button class="${view==a?'on':''}" onclick="SPT.v('${a}')">${b}</button>`}).join('');
+  $('chips').innerHTML=Object.keys(L).map(k=>`<button class="${on[k]?'on':''}" onclick="SPT.lg('${k}')">${L[k].n}</button>`).join('')+`<button class="${ml?'on':''}" onclick="SPT.ml()">Moneylines ${ml?'on':'off'}</button>`+['b:Straight bets','p:Parlays','s:Same game','l:Live','g:All games'].map(s=>{const[a,b]=s.split(':');return `<button class="${view==a?'on':''}" onclick="SPT.v('${a}')">${b}</button>`}).join('');
   $('rep').innerHTML=`<b>Slate report</b><p>${games.filter(g=>on[g.lg]).length} upcoming games over the next 3 days. ${f.length} bets ranked.</p>`+
     (top?`<p><b>Most likely:</b> ${E(top.label)} (${top.type}, ${pc(top.p)})</p>`:'')+(val?`<p><b>Best value:</b> ${E(val.label)}, ${evs(val.ev)} per $1 by our math. ${pos} bets look positive.</p>`:'')+
     `<small>Sportsbook lines are very efficient. Spread and total chances are capped at 60% because the market is rarely that wrong. Real edges are small, 0 to 3%, so treat a big Value number as a warning sign. Confidence means how likely a side is to win, not a promise.${fails.length?'<br>Could not load: '+fails.join(', ')+'.':''}</small>`;
@@ -303,10 +344,13 @@ function render(){
     const a=legs(s,1);const big=a&&a[0],sec=s.filter(x=>big&&x.id!=big.id)[0];const rest=s.filter(x=>!big||x.id!=big.id&&(!sec||x.id!=sec.id)),lg3=legs(rest,5)||legs(rest,3);
     h=pcard('Safest 2-leg parlay',legs(s,2))+pcard('3-leg parlay',legs(s,3))+`<div class="pk"><b>Your card: big bet, smaller bet, small parlay</b><small>Suggested split of your budget: 50% / 30% / 20%.</small>${big?`<div>1. Big: ${E(big.label)} <small>(${pc(big.p)})</small></div>`:''}${sec?`<div>2. Smaller: ${E(sec.label)} <small>(${pc(sec.p)})</small></div>`:''}${lg3?`<div>3. Small parlay: ${lg3.map(x=>E(x.label)).join(' + ')} <small>(${pc(combo(lg3).p)} all hit, pays ${am(combo(lg3).d)})</small></div>`:''}${big?'':'<small>Not enough games.</small>'}</div><small>Parlay math assumes each game is independent. Every extra leg multiplies the sportsbook’s edge, so parlays lose more often than they feel like they should.</small>`;}
   if(view=='g')h=games.filter(g=>on[g.lg]).map(g=>`<div class="pk"><b>${E(g.game)}</b><small>${L[g.lg].n} · ${when(g.date)}</small><small>Records ${E(g.rs)} (away vs home)</small>${rpt(g)}<small>${g.spread?'Spread '+E(g.spread)+' · ':''}${g.tot?'Total '+g.tot+' · ':''}${g.ml?'Moneyline '+g.ml:'no moneyline posted'}</small></div>`).join('')||'<div class="pk">No upcoming games found.</div>';
+  if(view=='s')h=sgp();
+  if(view=='l')h=(liveAt?live.filter(x=>on[x.lg]).map(x=>x.html).join('')||'<div class="pk">No games in progress.</div>':'<div class="pk">Loading live games…</div>')+'<small>Model uses score, time left and the pregame line. It cannot see injuries or possession, and scores can lag your book.</small>';
   $('spv').innerHTML=h;$('spst').textContent='Updated '+new Date(loadedAt).toLocaleTimeString()+'. Refreshes every 10 minutes while open.';
 }
-window.SPT={lg:k=>{on[k]=on[k]?0:1;render()},ml:()=>{ml=!ml;render()},v:k=>{view=k;render()},
+window.SPT={lg:k=>{on[k]=on[k]?0:1;render()},ml:()=>{ml=!ml;render()},v:k=>{view=k;render();if(k==='l')loadLive()},
   tab:t=>{$('btc').style.display=t=='btc'?'':'none';$('sp').style.display=t=='sp'?'':'none';$('tb').className=t=='btc'?'on':'';$('ts').className=t=='sp'?'on':'';if(t=='sp'&&Date.now()-loadedAt>6e5)load()}};
+setInterval(()=>{if(view==='l'&&$('sp').style.display!=='none'&&!document.hidden)loadLive()},3e4);
 setInterval(()=>{if($('sp').style.display!=='none')load()},6e5);
 })();
 </script>
