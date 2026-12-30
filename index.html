@@ -22,15 +22,14 @@ nav button.on,.chips button.on{background:#2b6fd6;color:#fff}.chips{display:flex
 </style></head><body>
 <nav><button id="tb" class="on" onclick="SPT.tab('btc')">Bitcoin</button><button id="ts" onclick="SPT.tab('sp')">Sports bets</button></nav>
 <div id="btc">
-<div id="hero" class="card">Loading prices…</div>
-<div id="fc" class="card"></div>
+<div id="hero" class="card">Loading price history. The first load can take a minute.</div>
 <div class="card row" id="prices"></div>
-<div class="card"><svg id="chart" viewBox="0 0 400 320"></svg>
-<small>Each candle is 1 minute, the same data the model reads. Dashed vertical lines mark each 15-minute start. White dashes: price to beat. Red: resistance. Green: support. Gray curves: Bollinger bands. Blue cone: likely range at the close, not a promise. HH/LH, HL/LL label higher or lower peaks and valleys.</small></div>
-<details class="card" open><summary>Lesson from this chart</summary><div id="read"></div></details>
-<details class="card" open><summary>Chart data</summary><div id="cd"></div></details>
-<details class="card"><summary>Today’s results</summary><table id="log"></table></details>
-<details class="card"><summary>How the call works</summary><p>The forecast is made once per 15 minutes from the 15-minute and 1-hour charts and doesn’t change until the next window. The live call updates every few seconds. Early in each 15 minutes the live call leans on the chart. As time runs out, where the price is compared with the price to beat counts more. Confidence 1–3 is close to a coin flip, so skip it.</p><p>Even a high number can lose. A bet only makes sense if the real chance is better than the payout implies, after fees.</p></details>
+<div class="card"><svg id="chart" viewBox="0 0 400 250"></svg><small>1-minute candles. White dashes: price to beat. HH/LH: higher or lower peak. HL/LL: higher or lower valley.</small></div>
+<div class="card"><b>Price check</b><br><small>What does a $1 payout cost in your app, fees included, for the side shown? Enter cents.</small><br><input id="cost" type="number" inputmode="decimal" min="1" max="99" placeholder="e.g. 80" style="font-size:18px;width:110px;padding:8px;margin-top:8px;border-radius:8px;border:1px solid #31445a;background:#0d141c;color:#eef3f7"><p id="verdict"></p></div>
+<details class="card"><summary>Best times of day</summary><div id="times"></div></details>
+<div class="card" id="read"></div>
+<div class="card" id="score"></div>
+<details class="card"><summary>How it works</summary><p>One call per 15 minutes, locked at minute 8 and never changed. It says NO CALL unless its estimate is at least 65%. Keep the page open at minute 8 to get one.</p><p>A high hit rate is not the same as profit. By minute 8 the betting price already reflects who is ahead, so a likely side pays little. Treat this as practice. Results are graded on Coinbase prices, which may differ from your betting app.</p></details>
 <small id="status">Contacting Coinbase…</small>
 </div>
 <div id="sp" style="display:none"><div class="card" id="rep">Loading games…</div><div class="chips" id="chips"></div><div id="spv"></div><small id="spst"></small></div>
@@ -42,200 +41,117 @@ const API='https://api.exchange.coinbase.com/products/BTC-USD/';
 const $=id=>document.getElementById(id);
 const usd=n=>'$'+n.toLocaleString('en-US',{maximumFractionDigits:0});
 const clock=t=>new Date(t*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
-function rsi(c,i){let g=0,l=0;for(let k=i-13;k<=i;k++){const d=c[k].c-c[k-1].c;d>0?g+=d:l-=d}return g+l?100*g/(g+l):50}
-function emaArr(a,n){const k=2/(n+1),o=[a[0]];for(let i=1;i<a.length;i++)o[i]=a[i]*k+o[i-1]*(1-k);return o}
-function tech(c){if(c._t)return c._t;const cl=c.map(k=>k.c),e=emaArr(cl,12),f=emaArr(cl,26),m=e.map((v,i)=>v-f[i]),g=emaArr(m,9);return c._t={h:m.map((v,i)=>v-g[i])}}
-let Dd=[],BK=null;
-function dctx(t){let k=Dd.length-1;while(k>=0&&Dd[k].t+86400>t)k--;if(k<10)return 0;const a=Dd.slice(k-2,k+1).reduce((s,x)=>s+x.c,0)/3,b=Dd.slice(k-9,k-2).reduce((s,x)=>s+x.c,0)/7;return Math.max(-3,Math.min(3,(a-b)/b*40))}
-function trendAt(c,i){
-  const sw=swings(c.slice(Math.max(0,i-95),i+1)),top=sw.filter(q=>q.top).pop(),bot=sw.filter(q=>!q.top).pop();
-  return top&&bot?(top.tag=='HH'&&bot.tag=='HL'?1:top.tag=='LH'&&bot.tag=='LL'?-1:0):0;
-}
-const names=['the last candle','the last 45 minutes','RSI','distance from the 5-hour average','volume behind the last move','the peak and valley trend','the 1-hour trend','the 1-hour RSI','where the candle closed in its range','where price sits in its 5-hour range','how jumpy the market is','a breakout from the recent range','momentum (MACD)','where price sits in its Bollinger band','the daily trend'];
-let H=[];
-function hctx(t){let k=H.length-1;while(k>=0&&H[k].t+3600>t)k--;return k<20?[0,0]:[trendAt(H,k),(rsi(H,k)-50)/25]}
-function features(c,i){
-  let size=0,vol=0,avg=0,hi=-1e12,lo=1e12;
-  for(let k=i-19;k<=i;k++){size+=Math.abs(c[k].c-c[k].o);vol+=c[k].v;avg+=c[k].c;hi=Math.max(hi,c[k].h);lo=Math.min(lo,c[k].l)}
-  size=size/20||1;vol=vol/20||1;avg/=20;
-  let vr=0;for(let k=i-19;k<=i;k++)vr+=(c[k].c-avg)**2;const bsd=Math.sqrt(vr/20)||1,tc=tech(c);
-  let long=0,m=0;for(let k=Math.max(1,i-47);k<=i;k++){long+=Math.abs(c[k].c-c[k-1].c);m++}
-  long=long/m||1;
-  const short=(Math.abs(c[i].c-c[i-1].c)+Math.abs(c[i-1].c-c[i-2].c)+Math.abs(c[i-2].c-c[i-3].c))/3;
-  const clip=x=>Math.max(-3,Math.min(3,x));
-  const last=clip((c[i].c-c[i].o)/size),rg=c[i].h-c[i].l||1;
-  return [1,last,clip((c[i].c-c[i-3].c)/size/2),(rsi(c,i)-50)/25,clip((c[i].c-avg)/size/3),clip(last*c[i].v/vol),trendAt(c,i),...hctx(c[i].t+900),
-    (c[i].c-c[i].l)/rg-.5,(c[i].c-lo)/((hi-lo)||1)-.5,clip(short/long-1),c[i].c>=hi?1:c[i].c<=lo?-1:0,clip(tc.h[i]/size*2),clip((c[i].c-avg)/(2*bsd)),dctx(c[i].t+900)];
-}
-// Learn from the past, then test on days it never trained on
-function learn(c){
-  const n=c.length,w=new Array(16).fill(0),X=[];
-  const prob=x=>1/(1+Math.exp(-x.reduce((s,v,j)=>s+v*w[j],0)));
-  const upd=(x,y)=>{const p=prob(x);x.forEach((v,j)=>w[j]+=.02*((y-p)*v-.02*w[j]))};
-  for(let i=24;i<n;i++)X[i]=features(c,i);
-  const ts=Math.floor(24+(n-25)*.7);
-  for(let e=0;e<4;e++)for(let i=24;i<ts;i++)upd(X[i],c[i+1].c>c[i].c?1:0);
-  const past={},preds=[];
-  for(let i=ts;i<n-1;i++){
-    const p=prob(X[i]),y=c[i+1].c>c[i].c?1:0,st=Math.abs(p-.5);
-    past[c[i+1].t]=st>.02?(p>.5?1:-1):0;
-    preds.push({st,ok:(p>.5)==(y==1)});upd(X[i],y);
-  }
-  const p=prob(X[n-1]),st=Math.abs(p-.5),sig=preds.filter(r=>r.st>.02),near=preds.filter(r=>r.st>=st-.02&&r.st<=st+.04);
-  return {p,side:st>.02?(p>.5?1:-1):0,hit:sig.filter(r=>r.ok).length,n:sig.length,past,w,calib:{k:near.filter(r=>r.ok).length,n:near.length}};
-}
-function swings(c,k=2){
-  const out=[];let ph,pl;
-  for(let i=k;i<c.length-k;i++){
-    const near=[];for(let d=1;d<=k;d++)near.push(c[i-d],c[i+d]);
-    if(near.every(q=>c[i].h>q.h)){out.push({i,v:c[i].h,top:true,tag:ph==null?'Peak':c[i].h>ph?'HH':'LH'});ph=c[i].h}
-    if(near.every(q=>c[i].l<q.l)){out.push({i,v:c[i].l,top:false,tag:pl==null?'Valley':c[i].l>pl?'HL':'LL'});pl=c[i].l}
-  }
-  return out;
-}
 function phi(z){const t=1/(1+.2316419*Math.abs(z)),q=.3989423*Math.exp(-z*z/2)*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return z>0?1-q:q}
-let C=[],M,SW,loaded=0;
-let L1=[],T1=[],M1=null,f1at=0;
-const cl=(x,a)=>Math.max(-a,Math.min(a,x));
-function sd1(c,j){let q=0,n=0;for(let k=Math.max(1,j-119);k<=j;k++){const d=c[k].c-c[k-1].c;q+=d*d;n++}return Math.sqrt(q/n)||1}
-function f1(c,j,open,m,price,xc,lo,hi){
-  const p=price!=null?price:c[j].c,s1=sd1(c,j),fr=Math.max((15-m)/15,.03),z0=cl((p-open)/(s1*3.873*Math.sqrt(fr)),5);
-  let a=0,v=0,vs=0,vl=0,sh=0,lg=0;
-  for(let k=j-19;k<=j;k++)a+=c[k].c;a/=20;for(let k=j-19;k<=j;k++)v+=(c[k].c-a)**2;const bs=Math.sqrt(v/20)||s1;
-  for(let k=j-59;k<=j;k++){vl+=c[k].v;lg+=Math.abs(c[k].c-c[k-1].c);if(k>j-5){vs+=c[k].v;sh+=Math.abs(c[k].c-c[k-1].c)}}
-  vs/=5;vl/=60;sh/=5;lg/=60;
-  const rg=c[j].h-c[j].l||1,tc=tech(c);
-  return [1,z0,z0*(1-fr),cl((p-c[j-3].c)/(s1*1.73),4),cl((p-c[j-14].c)/(s1*3.87),4),(rsi(c,j)-50)/25,cl((p-a)/(s1*4.5),4),cl((p-a)/(2*bs),2),cl(tc.h[j]/s1,3),cl(vs/(vl||1)-1,2),cl(sh/(lg||1)-1,2),(c[j].c-c[j].l)/rg-.5,hi>lo?(p-lo)/(hi-lo)-.5:0,p>=hi&&hi>lo?1:p<=lo&&hi>lo?-1:0,...xc.slice(1)];
-}
-function learn1(c){
-  const ix={},ci={};c.forEach((k,i)=>ix[k.t]=i);C.forEach((k,i)=>ci[k.t]=i);const S=[];
-  Object.keys(ix).map(Number).filter(t=>t%900===0).sort((a,b)=>a-b).forEach(t=>{
-    const i0=ix[t],cc=ci[t-900];if(i0<130||cc==null||cc<24||!c[i0+14]||c[i0+14].t!==t+840)return;
-    const open=c[i0].o,y=c[i0+14].c>open?1:0,xc=features(C,cc);let lo=1e12,hi=-1e12;
-    for(let m=1;m<=14;m++){const k=c[i0+m-1];lo=Math.min(lo,k.l);hi=Math.max(hi,k.h);S.push({x:f1(c,i0+m-1,open,m,null,xc,lo,hi),y,m})}
-  });
-  if(S.length<300)return null;
-  const w=new Array(S[0].x.length).fill(0);
-  const prob=x=>1/(1+Math.exp(-x.reduce((s,v,j)=>s+v*w[j],0))),upd=(x,y,lr)=>{const p=prob(x);x.forEach((v,j)=>w[j]+=lr*((y-p)*v-.01*w[j]))};
-  const cut=Math.floor(S.length*.7);
-  for(let e=0;e<5;e++)for(let i=0;i<cut;i++)upd(S[i].x,S[i].y,.015);
-  const pr=[];for(let i=cut;i<S.length;i++){const p=prob(S[i].x);pr.push({st:Math.abs(p-.5),ok:(p>.5)==(S[i].y==1),b:S[i].m<5?0:S[i].m<10?1:2});upd(S[i].x,S[i].y,.004)}
-  return {w,prob,pr,n:S.length};
-}
-const N1=['','price vs the starting price','price vs the start, late in the window','3-minute momentum','15-minute momentum','1-minute RSI','price vs its 20-minute average','position in the 1-minute Bollinger band','1-minute MACD momentum','a volume surge','how jumpy the last 5 minutes were','how the last candle closed','price vs this window’s range','a breakout from this window’s range',...names];
-function render(price){
-  const now=Date.now()/1000,start=Math.floor(now/900)*900,left=start+900-now;
-  if(!M1||L1.length<130){$('hero').className='card';$('hero').textContent='Learning from the 1-minute chart…';return}
-  const last=C[C.length-1],j=L1.length-1,op=L1.find(k=>k.t===start-60),open=op?op.c:last.c;
-  const m=Math.max(0,(now-start)/60),frc=Math.max(1-m/15,.03),s15=sd1(L1,j)*3.873;
-  const wk=L1.filter(k=>k.t>=start),lo=Math.min(price,...wk.map(k=>k.l)),hi=Math.max(price,...wk.map(k=>k.h));
-  const x=f1(L1,j,open,m,price,features(C,C.length-1),lo,hi),p1=M1.prob(x),ob=BK==null?0:(BK-.5)*1.2*Math.sqrt(frc);
-  const P=1/(1+Math.exp(-(Math.log(p1/(1-p1))+ob))),up=P>=.5,pc=Math.min(99,Math.round(100*(up?P:1-P)));
-  const st=Math.abs(P-.5),mb=m<5?0:m<10?1:2,pool=M1.pr.filter(r=>r.b===mb),nr=pool.filter(r=>r.st>=st-.02),okn=nr.filter(r=>r.ok).length;
-  const rk=pool.length?pool.filter(r=>r.st<=st).length/pool.length:.5,conf=Math.max(1,Math.min(10,Math.ceil(rk*10)));
-  const acc=nr.length>=30?okn/nr.length:null;
-  const parts=M1.w.map((w,k)=>({n:N1[k],v:w*x[k]})).slice(1);parts.push({n:'buyers vs sellers waiting',v:ob});
-  const ag=parts.filter(r=>(r.v>0)==up&&Math.abs(r.v)>.03).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v)).slice(0,3),ad=parts.filter(r=>(r.v>0)!=up&&Math.abs(r.v)>.03).sort((a,b)=>Math.abs(b.v)-Math.abs(a.v))[0];
-  const gap=price-open,fp=M.p,fup=fp>=.5,fpc=Math.round(100*(fup?fp:1-fp)),fconf=Math.max(1,Math.min(10,1+Math.round((fpc-50)*.3)));
-  logPred(start,up,P,m);
-  $('hero').className='card '+(up?'up':'dn');
-  $('hero').innerHTML=`<small>FINAL CALL: where will Bitcoin close at ${clock(start+900)}?</small>
-  <div class="big">${up?'▲ UP':'▼ DOWN'}</div><div style="font-size:1.5rem;font-weight:800">Confidence ${conf}/10 (${pc}%)</div>
-  <div class="meter">${Array.from({length:10},(_,k)=>`<i class="${k<conf?'on':''}"></i>`).join('')}</div>
-  <p><b>Because</b> ${ag.length?ag.map(r=>r.n).join(', ')+' point '+(up?'up':'down'):'the signals are weak'}. Price is ${usd(Math.abs(gap))} ${gap>=0?'above':'below'} the starting price with ${Math.ceil(left/60)} min left.${ad?` <small>Against it: ${ad.n}.</small>`:''}</p>
-  ${fup!=up?`<p><small>At the start of this window the chart leaned ${fup?'UP':'DOWN'} (${fconf}/10). Price action since then changed the call. This one replaces it.</small></p>`:''}
-  <p style="font-weight:800">${acc==null?'Still collecting test data for this stage.':acc>=.57?'Good setup. Calls this strong have held up in testing.':acc>=.53?'Slight edge in testing. Bet small or wait.':'No proven edge at this stage. Skip or wait for minute 8+.'}</p>
-  ${acc!=null?`<small>Strength ${conf}/10 is compared with this model’s own past calls at this stage of the window. In testing on minutes it never trained on, calls this strong or stronger were right ${Math.round(100*acc)}% (${nr.length} samples).</small>`:''}`;
-  const t=Math.floor(left);
-  $('prices').innerHTML=`<div><small>Price to beat</small><br><b>${usd(open)}</b></div><div><small>Now</small><br><b>${usd(price)}</b></div><div><small>Time left</small><br><b>${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}</b></div>`;
-  $('fc').className='card '+(fup?'up':'dn');
-  $('fc').innerHTML=`<small>CHART PRIOR (made at ${clock(start)} from 15-minute and 1-hour patterns, doesn't change)</small>
-  <div style="font-size:1.6rem;font-weight:900" class="big">${fup?'▲ UP':'▼ DOWN'} <span style="font-size:1.1rem;color:#eef3f7">${fconf}/10</span></div>
-  <small>Its record: ${M.hit} right of ${M.n} on unseen days.${LR&&LR.n?`<br><b>Live record of final calls: ${LR.k} of ${LR.n} (${Math.round(100*LR.k/LR.n)}%)${LR.ns>=5?`. Strong calls (7+): ${LR.ks} of ${LR.ns}`:''}.</b>`:'<br>Live record starts now. Every final call is saved and graded.'}<br>Archive: ${(ARCH/96).toFixed(0)} days of 15-minute and ${(T1.length/1440).toFixed(1)} days of 1-minute candles, growing.</small>`;
-  cdata(price,s15);draw1(price,open,start,s15,P,frc);
-}
-function draw1(price,open,start,s15,P,frc){
-  const n=75,fut=15,v=L1.slice(-n),base=L1.length-n,dx=394/(n+fut),x=k=>3+k*dx,now=Date.now()/1000;
-  const nx=x(n),ex=x(n+Math.max(0,(start+900-now)/60)),tgt=price+s15*Math.sqrt(frc)*.8*(2*P-1),rg=s15*Math.sqrt(frc);
-  const bb=i=>{let a=0,q=0;for(let k=i-19;k<=i;k++)a+=L1[k].c;a/=20;for(let k=i-19;k<=i;k++)q+=(L1[k].c-a)**2;const d=2*Math.sqrt(q/20);return[a+d,a-d]};
-  const bands=v.map((k,j)=>bb(base+j)),sw=swings(v,4),top=sw.filter(q=>q.top).pop(),bot=sw.filter(q=>!q.top).pop();
-  const all=[price,open,tgt+rg,tgt-rg,...v.map(k=>k.h),...v.map(k=>k.l),...bands.flat()],hi=Math.max(...all),lo=Math.min(...all),y=p=>20+(hi-p)/(hi-lo||1)*280;
-  const ln=(a,b,c2,d,col,da)=>`<line x1="${a}" y1="${b}" x2="${c2}" y2="${d}" stroke="${col}" stroke-width="1.4" stroke-dasharray="${da||''}"/>`,tx=(X,Y,t,col)=>`<text x="${X}" y="${Y}" font-size="11" text-anchor="middle" fill="${col||'#eef3f7'}">${t}</text>`;
-  let s='';
-  v.forEach((k,j)=>{if(k.t%900===0)s+=ln(x(j),12,x(j),304,'#31445a','3 3')+tx(x(j)+14,308,clock(k.t),'#9db0c2');const col=k.c>=k.o?'#2fd39a':'#ff5d73';s+=ln(x(j),y(k.h),x(j),y(k.l),col)+`<rect x="${x(j)-1.5}" width="3" y="${y(Math.max(k.o,k.c))}" height="${Math.max(1,Math.abs(y(k.o)-y(k.c)))}" fill="${col}"/>`});
-  s+=`<polyline points="${bands.map((b,j)=>x(j)+','+y(b[0])).join(' ')}" fill="none" stroke="#7d8ca0" opacity=".7"/><polyline points="${bands.map((b,j)=>x(j)+','+y(b[1])).join(' ')}" fill="none" stroke="#7d8ca0" opacity=".7"/>`;
-  if(top)s+=ln(0,y(top.v),400,y(top.v),'#ff5d73','6 4');if(bot)s+=ln(0,y(bot.v),400,y(bot.v),'#2fd39a','6 4');
-  const si=Math.max(0,v.findIndex(k=>k.t===start));s+=ln(x(si),y(open),ex,y(open),'#eef3f7','2 3');
-  sw.forEach(q=>s+=tx(x(q.i),y(q.v)+(q.top?-5:13),q.tag));
-  s+=`<polygon points="${nx},${y(price)} ${ex},${y(tgt+rg)} ${ex},${y(tgt-rg)}" fill="#4aa8ff" opacity=".3"/>`+ln(nx,y(price),ex,y(tgt),'#4aa8ff')+`<circle cx="${nx}" cy="${y(price)}" r="3.5" fill="#fff"/>`+tx(Math.min(ex,370),y(tgt)-5,usd(tgt),'#8cc8ff')+tx(40,11,'High '+usd(hi),'#9db0c2')+tx(40,298,'Low '+usd(lo),'#9db0c2');
-  $('chart').innerHTML=s;
-}
-function cdata(price,sd){
-  const i=C.length-1,t=tech(C),r=rsi(C,i),tr=C.slice(-14).reduce((a,k)=>a+k.h-k.l,0)/14;
-  let a=0,v=0;for(let k=i-19;k<=i;k++)a+=C[k].c;a/=20;for(let k=i-19;k<=i;k++)v+=(C[k].c-a)**2;const d=2*Math.sqrt(v/20),pb=(price-(a-d))/(2*d||1);
-  const h1=hctx(C[i].t+900),d1=dctx(C[i].t+900),jl=features(C,i)[11];
-  const R=(l,x,m)=>`<p><b>${l}: ${x}</b><br><small>${m}</small></p>`;
-  $('cd').innerHTML=R('RSI',r.toFixed(0),r>70?'Ran up fast. Pullbacks are more likely.':r<30?'Fell fast. Bounces are more likely.':'Not stretched either way.')
-   +R('MACD momentum',t.h[i]>0?(t.h[i]>t.h[i-1]?'bullish and growing':'bullish but fading'):(t.h[i]<t.h[i-1]?'bearish and growing':'bearish but fading'),'Compares a fast and a slow average. Growing means the move is gaining strength.')
-   +R('Bollinger band position',Math.round(pb*100)+'%','0% is the bottom band, 100% the top. Past the edges is stretched, and the middle is a fair price.')
-   +R('Average 15-minute swing',usd(tr),'Typical high-to-low size of one candle. Moves smaller than this are noise.')
-   +R('1-hour trend',h1[0]>0?'up':h1[0]<0?'down':'sideways','The bigger picture. Trades with it have better odds.')
-   +R('Daily trend',d1>.3?'up':d1<-.3?'down':'sideways','Last 3 days of closes against the 7 days before.')
-   +R('Buyers vs sellers waiting',BK==null?'unavailable':Math.round(BK*100)+'% buyers','Orders sitting within 0.2% of the price. Over 55% buyers leans up, under 45% leans down, but they can be pulled fast.')
-   +R('Market jumpiness',jl>.3?'rising':jl<-.3?'calming':'normal','Fast, big candles mean predictions are less reliable.');
-}
-function lesson(){
-  const top=SW.filter(q=>q.top).pop(),bot=SW.filter(q=>!q.top).pop(),r=rsi(C,C.length-1);
-  const t=trendAt(C,C.length-1);
-  let h=`<p><b>${t>0?'Uptrend':t<0?'Downtrend':'Sideways or mixed'}.</b> ${t>0?'Peaks and valleys are both getting higher.':t<0?'Peaks and valleys are both getting lower.':'Peaks and valleys disagree, so be careful.'}</p>`;
-  if(top&&bot)h+=`<p>Ceiling near ${usd(top.v)}, floor near ${usd(bot.v)}. A close past either one is a breakout.</p>`;
-  h+=`<p>RSI ${r.toFixed(0)}: ${r>70?'rose fast, may cool off.':r<30?'fell fast, may bounce.':'not stretched.'}</p>`;
-  h+=`<p>Chart-only calls made at the start: <b>${M.hit} right of ${M.n}</b>${M.n?` (${Math.round(100*M.hit/M.n)}%)`:''}. A coin gets about 50%. These come from days the model never trained on.</p>`;
-  $('read').innerHTML=h;
-  const midnight=new Date().setHours(0,0,0,0)/1000;
-  let rows='';
-  for(let i=C.length-1;i>0&&C[i].t+900>midnight;i--){const up=C[i].c>C[i-1].c,g=M.past[C[i].t];rows+=`<tr><td>${clock(C[i].t+900)}</td><td>${usd(C[i].c)}</td><td>${up?'▲':'▼'}</td><td>${g?(g>0?'called up ':'called down ')+((g>0)==up?'✓':'✗'):'no call'}</td></tr>`}
-  $('log').innerHTML=rows;
-}
-async function get(path){
-  const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),12000);
-  try{const r=await fetch(API+path,{signal:stop.signal});if(!r.ok)throw Error(r.status);return await r.json()}finally{clearTimeout(timer)}
-}
 const LS={g:k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},s:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-let LR=null,ARCH=0;
-function agg(c,sec){const o=[];let u=null;c.forEach(k=>{const b=Math.floor(k.t/sec)*sec;if(!u||u.t!==b){if(u&&u.n===sec/900)o.push(u);u={t:b,o:k.o,h:k.h,l:k.l,c:k.c,v:k.v,n:1}}else{u.h=Math.max(u.h,k.h);u.l=Math.min(u.l,k.l);u.c=k.c;u.v+=k.v;u.n++}});if(u&&u.n===sec/900)o.push(u);return o}
-function logPred(start,up,p,m){const g=LS.g('btcLog2')||{};if(g[start])return;g[start]=[up?1:-1,Math.round(p*1000)/1000,Math.round(m)];const ks=Object.keys(g).sort();while(ks.length>3000)delete g[ks.shift()];LS.s('btcLog2',g)}
-function grade(){const g=LS.g('btcLog2')||{},ix={};C.forEach((k,i)=>ix[k.t]=i);let k=0,n=0,ks=0,ns=0;Object.keys(g).sort().forEach(t=>{const i=ix[t];if(i>0){const ok=(g[t][0]>0)==(C[i].c>C[i-1].c);n++;k+=ok;if(Math.max(g[t][1],1-g[t][1])>=.83){ns++;ks+=ok}}});LR={k,n,ks,ns}}
+const BAR=.65,MAX=30000,D=new Map();let W=null,T=null,built=-1;
+const close=t=>{const k=D.get(t);return k?k.c:null};
+async function get(path){
+  const a=new AbortController(),tm=setTimeout(()=>a.abort(),12000);
+  try{const r=await fetch(API+path,{signal:a.signal});if(!r.ok)throw Error(r.status);return await r.json()}finally{clearTimeout(tm)}
+}
+const add=rows=>rows.forEach(([t,l,h,o,c,v])=>{if(t+60<=Date.now()/1000)D.set(t,{t,l,h,o,c,v})});
+const page=e=>get('candles?granularity=60&start='+new Date((e-17700)*1000).toISOString()+'&end='+new Date(e*1000).toISOString()).then(add).catch(()=>{});
+async function history(){
+  try{localStorage.removeItem('btcArch')}catch(e){}
+  add(LS.g('btc1')||[]);
+  const now=Math.floor(Date.now()/1000),ends=[];
+  let newest=0,oldest=now;D.forEach((k,t)=>{newest=Math.max(newest,t);oldest=Math.min(oldest,t)});
+  for(let e=now;e>Math.max(newest,now-MAX*60);e-=17700)ends.push(e);
+  if(D.size&&D.size<MAX-300)for(let e=oldest,n=(MAX-D.size)/300;n>0;n--,e-=17700)ends.push(e);
+  for(let i=0;i<ends.length;i+=4){
+    await Promise.all(ends.slice(i,i+4).map(page));
+    if(!W)$('hero').textContent='Loading price history: '+Math.round(100*Math.min(1,(i+4)/ends.length))+'%';
+    await new Promise(r=>setTimeout(r,500));
+  }
+  const keys=[...D.keys()].sort((a,b)=>a-b);keys.slice(0,-MAX).forEach(t=>D.delete(t));
+  LS.s('btc1',keys.slice(-MAX).map(t=>{const k=D.get(t);return[t,k.l,k.h,k.o,k.c,k.v]}));
+}
+// The only facts the model uses, all known at minute 8
+function feats(t,price){
+  const open=close(t-60),before=close(t-960),hour=close(t-3660);
+  if(open==null||before==null||hour==null)return null;
+  let q=0,n=0;for(let s=t-7200;s<t;s+=60){const a=close(s),b=close(s-60);if(a!=null&&b!=null){q+=(a-b)**2;n++}}
+  if(n<90)return null;
+  const sd=Math.sqrt(q/n)||1,cl=x=>Math.max(-4,Math.min(4,x));
+  return [1,cl((price-open)/(sd*Math.sqrt(7))),cl((open-before)/(sd*Math.sqrt(15))),cl((open-hour)/(sd*Math.sqrt(60)))];
+}
+const prob=(x,w)=>1/(1+Math.exp(-x.reduce((a,v,j)=>a+v*w[j],0)));
+// Train on the older 60% of windows, grade on the newer 40% it never saw
+function train(){
+  const S=[];
+  [...D.keys()].filter(t=>t%900===0).sort((a,b)=>a-b).forEach(t=>{
+    const p=close(t+420),end=close(t+840),open=close(t-60);
+    if(p==null||end==null||open==null||end===open)return;
+    const x=feats(t,p);if(x)S.push({x,y:end>open?1:0,t});
+  });
+  if(S.length<500)return;
+  const w=[0,0,0,0],cut=Math.floor(S.length*.6),tr=S.slice(0,cut),te=S.slice(cut);
+  for(let e=0;e<300;e++){const g=[0,0,0,0];tr.forEach(s=>{const d=s.y-prob(s.x,w);s.x.forEach((v,j)=>g[j]+=d*v)});g.forEach((v,j)=>w[j]+=.5*(v/tr.length-.002*w[j]))}
+  let n=0,k=0,base=0;te.forEach(s=>{const p=prob(s.x,w);if(Math.max(p,1-p)>=BAR){n++;k+=(p>.5)==(s.y===1);base+=(s.x[1]>0)==(s.y===1)}});
+  const slot=Array.from({length:8},()=>({n:0,k:0}));
+  te.forEach(s=>{const p=prob(s.x,w);if(Math.max(p,1-p)>=BAR){const b=slot[Math.floor(new Date(s.t*1000).getHours()/3)];b.n++;b.k+=(p>.5)==(s.y===1)}});
+  W=w;T={n,k,base,all:te.length,slot};
+}
+function grade(){
+  const g=LS.g('calls3')||{};
+  Object.keys(g).forEach(t=>{const r=g[t],end=close(+t+840);if(r.ok==null&&r.side&&end!=null){r.end=end;r.ok=(end>r.open)===(r.side>0)}});
+  LS.s('calls3',g);return g;
+}
+function swings(c,k=3){
+  const o=[];let ph,pl;
+  for(let i=k;i<c.length-k;i++){
+    const near=c.slice(i-k,i).concat(c.slice(i+1,i+k+1));
+    if(near.every(q=>c[i].h>q.h)){o.push({i,v:c[i].h,top:true,tag:ph==null?'Peak':c[i].h>ph?'HH':'LH'});ph=c[i].h}
+    if(near.every(q=>c[i].l<q.l)){o.push({i,v:c[i].l,top:false,tag:pl==null?'Valley':c[i].l>pl?'HL':'LL'});pl=c[i].l}
+  }
+  return o;
+}
+function draw(open){
+  const v=[...D.values()].sort((a,b)=>a.t-b.t).slice(-60),sw=swings(v);
+  const hi=Math.max(open,...v.map(k=>k.h)),lo=Math.min(open,...v.map(k=>k.l)),y=p=>18+(hi-p)/(hi-lo||1)*210,x=i=>5+i*6.6;
+  let s=`<line x1="0" x2="400" y1="${y(open)}" y2="${y(open)}" stroke="#eef3f7" stroke-dasharray="3 3"/>`;
+  v.forEach((k,i)=>{const col=k.c>=k.o?'#2fd39a':'#ff5d73';s+=`<line x1="${x(i)}" x2="${x(i)}" y1="${y(k.h)}" y2="${y(k.l)}" stroke="${col}"/><rect x="${x(i)-2}" width="4" y="${y(Math.max(k.o,k.c))}" height="${Math.max(1,Math.abs(y(k.o)-y(k.c)))}" fill="${col}"/>`});
+  sw.forEach(q=>s+=`<text x="${x(q.i)}" y="${y(q.v)+(q.top?-4:12)}" font-size="11" text-anchor="middle" fill="#eef3f7">${q.tag}</text>`);
+  $('chart').innerHTML=s;
+  const a=sw.filter(q=>q.top).pop(),b=sw.filter(q=>!q.top).pop(),up=a&&b&&a.tag==='HH'&&b.tag==='HL',dn=a&&b&&a.tag==='LH'&&b.tag==='LL';
+  $('read').innerHTML=`<b>Lesson: ${up?'uptrend':dn?'downtrend':'mixed, no clear trend'}</b><br><small>${up?'The latest peak and valley are both higher than the ones before.':dn?'The latest peak and valley are both lower than the ones before.':'Peaks and valleys disagree, so the direction is unclear.'}${a&&b?` Latest peak ${usd(a.v)}, latest valley ${usd(b.v)}.`:''}</small>`;
+}
+const SL=['12–3 AM','3–6 AM','6–9 AM','9 AM–12 PM','12–3 PM','3–6 PM','6–9 PM','9 PM–12 AM'];
+function times(){
+  const avg=T.n?T.k/T.n:0,now=Math.floor(new Date().getHours()/3);
+  // A slot counts only if it beats the average by far more than luck would explain
+  const good=T.slot.map((b,i)=>({...b,i})).filter(b=>b.n>=30&&(b.k/b.n-avg)/Math.sqrt(avg*(1-avg)/b.n||1)>2.7);
+  $('times').innerHTML=`<p><b>${good.length?'Stood out in testing: '+good.map(b=>SL[b.i]).join(', '):'No time of day has proven better yet.'}</b><br><small>Your phone’s local time. Right = correct calls in testing. Small groups swing a lot by luck.</small></p><table>${T.slot.map((b,i)=>`<tr><td>${SL[i]}${i===now?' (now)':''}</td><td>${b.n?Math.round(100*b.k/b.n)+'%':'no calls'}</td><td>${b.k} of ${b.n}</td></tr>`).join('')}</table>`;
+}
+function check(r){
+  const c=+$('cost').value,v=$('verdict');
+  if(!c)v.textContent='';
+  else if(!r||!r.side)v.textContent='No call right now, so there is nothing to compare.';
+  else v.textContent=c>=r.pct?`Bad price. You’d need to win more than ${c}% and the estimate is ${r.pct}%. Skip it.`:`The price is under the ${r.pct}% estimate. That estimate can be wrong, so this is not a safe bet.`;
+}
+function render(price){
+  const now=Date.now()/1000,t=Math.floor(now/900)*900,age=now-t,open=close(t-60);
+  if(!W||open==null){$('hero').textContent='Not enough price history yet. Retrying…';return}
+  const g=grade();
+  if(!g[t]&&age>=480&&age<540){const x=feats(t,price);if(x){const p=prob(x,W),c=Math.max(p,1-p);g[t]={side:c>=BAR?(p>.5?1:-1):0,pct:Math.round(100*c),open};LS.s('calls3',g)}}
+  const r=g[t],side=r?r.side:0;
+  $('hero').className='card '+(side>0?'up':side<0?'dn':'');
+  $('hero').innerHTML=`<small>Window closing ${clock(t+900)}</small><div class="big">${side>0?'▲ UP':side<0?'▼ DOWN':r||age>=540?'NO CALL':'WAIT'}</div><div>${side?`Locked. Model estimate ${r.pct}%`:r?'Too close to call. Sit this one out.':age>=540?'Missed the minute 8 lock. Wait for the next window.':'Call locks at '+clock(t+480)}</div>`;
+  const left=Math.max(0,Math.floor(t+900-now));
+  $('prices').innerHTML=`<div><small>Price to beat</small><br><b>${usd(open)}</b></div><div><small>Now (${price>=open?'above':'below'})</small><br><b>${usd(price)}</b></div><div><small>Time left</small><br><b>${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}</b></div>`;
+  const done=Object.keys(g).sort().filter(k=>g[k].ok!=null),win=done.filter(k=>g[k].ok).length,pct=(a,b)=>b?` (${Math.round(100*a/b)}%)`:'';
+  $('score').innerHTML=`<b>Scorecard</b><p>Your live calls: ${win} right of ${done.length}${pct(win,done.length)}</p><p><small>Test on windows it never trained on: ${T.k} right of ${T.n}${pct(T.k,T.n)}, out of ${T.all} windows. Simply picking whichever side was ahead at minute 8 got ${T.base} of those ${T.n}.</small></p><table>${done.slice(-10).reverse().map(k=>`<tr><td>${clock(+k+900)}</td><td>${g[k].side>0?'Up':'Down'} ${g[k].pct}%</td><td>${g[k].ok?'✓':'✗ missed by '+usd(Math.abs(g[k].end-g[k].open))}</td></tr>`).join('')}</table>`;
+  draw(open);times();check(r);
+}
 async function refresh(){
   try{
-    const now=Date.now()/1000,win=Math.floor(now/900);
-    if(loaded!==win){
-      const pg=(e)=>get('candles?granularity=900&start='+new Date((e-270000)*1000).toISOString()+'&end='+new Date(e*1000).toISOString()).catch(()=>[]);
-      const arch=LS.g('btcArch')||[],old=arch.length?arch[0][0]:now;
-      const fresh=await Promise.all([0,1,2,3,4,5].map(k=>pg(now-k*270000)));
-      const back=arch.length<8000?await Promise.all([0,1,2,3,4,5].map(k=>pg(old-k*270000))):[];
-      const mp={};arch.concat(fresh.flat(),back.flat()).forEach(r=>{if(r[0]+900<=now)mp[r[0]]=r});
-      const all=Object.keys(mp).map(Number).sort((a,b)=>a-b).slice(-8000).map(t=>mp[t]);
-      LS.s('btcArch',all);ARCH=all.length;
-      C=all.slice(-4000).map(([t,l,h,o,c,v])=>({t,l,h,o,c,v}));
-      if(C.length<70)throw Error('not enough data');
-      H=agg(C,3600);Dd=agg(C,86400);
-      const pg1=e=>get('candles?granularity=60&start='+new Date((e-17700)*1000).toISOString()+'&end='+new Date(e*1000).toISOString()).catch(()=>[]);
-      const a1=LS.g('btc1')||[],o1=a1.length?a1[0][0]:now,mp1={};
-      const ends=[0,1,2,3,4,5].map(k=>now-k*17700);if(a1.length<30000)for(let k=0;k<12;k++)ends.push(o1-k*17700);
-      let rows=[];for(let q=0;q<ends.length;q+=6)rows=rows.concat((await Promise.all(ends.slice(q,q+6).map(pg1))).flat());
-      a1.concat(rows).forEach(r=>{if(r[0]+60<=now)mp1[r[0]]=r});
-      const all1=Object.keys(mp1).map(Number).sort((a,b)=>a-b).slice(-30000).map(t=>mp1[t]);LS.s('btc1',all1);
-      T1=all1.map(([t,l,h,o,c,v])=>({t,l,h,o,c,v}));M1=learn1(T1);
-      M=learn(C);SW=swings(C);loaded=win;grade();lesson();
-    }
-    if(now-f1at>15){const r=await get('candles?granularity=60');L1=r.map(([t,l,h,o,c,v])=>({t,l,h,o,c,v})).filter(k=>k.t+60<=now).sort((a,b)=>a.t-b.t);f1at=now}
-    const tick=await get('ticker');
-    try{const b=await get('book?level=2'),p0=+tick.price,sum=(a,f)=>a.filter(f).reduce((q,r)=>q+ +r[1],0),bu=sum(b.bids,r=>+r[0]>=p0*.998),se=sum(b.asks,r=>+r[0]<=p0*1.002);BK=bu+se?bu/(bu+se):null}catch(e){BK=null}
-    render(+tick.price);
-    $('status').textContent='Live. Updated '+new Date().toLocaleTimeString()+' (version 11)';
-  }catch(e){$('status').textContent='Connection problem ('+e.message+'). The call above may be old. Retrying…'}
-  setTimeout(refresh,3000);
+    const win=Math.floor(Date.now()/9e5);
+    if(built!==win){await history();train();built=win}
+    add(await get('candles?granularity=60'));
+    render(+(await get('ticker')).price);
+    $('status').textContent='Live. Updated '+new Date().toLocaleTimeString()+' (version 13)';
+  }catch(e){$('status').textContent='Connection problem ('+e.message+'). Retrying…'}
+  setTimeout(refresh,4000);
 }
 refresh();
 </script><script>
